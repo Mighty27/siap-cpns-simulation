@@ -14,7 +14,27 @@
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="initial-boot-loader" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:#f6f4ef;color:#18221e;">
+        <div style="text-align:center;">
+          <div style="width:36px;height:36px;margin:0 auto 14px;border:3px solid #d5e6e0;border-top-color:#1d5b4c;border-radius:9999px;animation:siapcpns-boot-spin 0.8s linear infinite;"></div>
+          <div style="font-family:'Bricolage Grotesque',system-ui,sans-serif;font-size:20px;font-weight:700;color:#1d5b4c;letter-spacing:-0.02em;">SiapCPNS</div>
+          <div style="margin-top:6px;font-size:12px;color:#5c6660;">Memuat ruang simulasi SKD CAT...</div>
+        </div>
+      </div>
+      <style>
+        @keyframes siapcpns-boot-spin { to { transform: rotate(360deg); } }
+      </style>
+      <script>
+        try {
+          if (localStorage.getItem('siapcpns_theme_v1') === 'dark') {
+            document.documentElement.classList.add('dark');
+            var el = document.getElementById('initial-boot-loader');
+            if (el) { el.style.background = '#0f1412'; el.style.color = '#edf2ef'; }
+          }
+        } catch (e) {}
+      </script>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -27,7 +27,13 @@ import {
   ScoreHistoryEntry,
 } from '../types/cpns';
 import { formatReferenceDate, validateDriveUrl } from '../utils/driveUrls';
+import { GenerationProgressState } from '../utils/loadingLogic';
 import { SECONDS_PER_QUESTION } from '../utils/quizLogic';
+import {
+  DriveReferencesSkeleton,
+  DriveVerificationProgress,
+  GenerationProgressPanel,
+} from './LoadingIndicator';
 import { ScoreProgressChart } from './ScoreProgressChart';
 
 interface HomeViewProps {
@@ -40,6 +46,9 @@ interface HomeViewProps {
   onUpdateSettings: (next: QuizSettings) => void;
   defaultDrives: DriveReference[];
   communityDrives: DriveReference[];
+  isDrivesLoading?: boolean;
+  driveVerificationStage?: string | null;
+  deletingDriveId?: string | null;
   onVerifyAndAddDrive: (
     label: string,
     url: string
@@ -50,8 +59,10 @@ interface HomeViewProps {
   onRegenerateQuestions: () => Promise<void>;
   isGenerating: boolean;
   generationPhase: string | null;
+  generationProgress: GenerationProgressState | null;
   generationFeedback: { type: 'success' | 'error'; message: string; detail?: string } | null;
   scoreHistory: ScoreHistoryEntry[];
+  isClearingHistory?: boolean;
   onClearHistory: () => void;
 }
 
@@ -89,6 +100,9 @@ export function HomeView({
   onUpdateSettings,
   defaultDrives,
   communityDrives,
+  isDrivesLoading = false,
+  driveVerificationStage = null,
+  deletingDriveId = null,
   onVerifyAndAddDrive,
   onRemoveCommunityDrive,
   onStartQuiz,
@@ -96,8 +110,10 @@ export function HomeView({
   onRegenerateQuestions,
   isGenerating,
   generationPhase,
+  generationProgress,
   generationFeedback,
   scoreHistory,
+  isClearingHistory = false,
   onClearHistory,
 }: HomeViewProps) {
   const [driveLabel, setDriveLabel] = useState('');
@@ -321,6 +337,10 @@ export function HomeView({
             </div>
           </div>
 
+          {isGenerating && generationProgress && (
+            <GenerationProgressPanel progress={generationProgress} />
+          )}
+
           {generationFeedback && (
             <div
               role={generationFeedback.type === 'error' ? 'alert' : 'status'}
@@ -389,8 +409,9 @@ export function HomeView({
               </span>
               <button
                 type="button"
+                disabled={isGenerating}
                 onClick={() => onStartQuiz('SKD', selectedTryoutCount)}
-                className="inline-flex items-center gap-2 rounded-lg bg-white px-5 py-2.5 text-sm font-bold text-[#18221e] transition-colors hover:bg-[#eef4f1] whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-lg bg-white px-5 py-2.5 text-sm font-bold text-[#18221e] transition-colors hover:bg-[#eef4f1] disabled:cursor-not-allowed disabled:opacity-65 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Mulai Try Out SKD</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -451,8 +472,8 @@ export function HomeView({
                   <button
                     type="button"
                     onClick={() => onStartQuiz(cat, count)}
-                    disabled={count === 0}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#1d5b4c] bg-transparent px-4 py-2.5 text-xs font-semibold text-[#1d5b4c] transition-colors hover:bg-[#1d5b4c] hover:text-white disabled:opacity-50 cursor-pointer dark:border-[#3da88e] dark:text-[#45c4a3] dark:hover:bg-[#237562] dark:hover:text-white"
+                    disabled={count === 0 || isGenerating}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#1d5b4c] bg-transparent px-4 py-2.5 text-xs font-semibold text-[#1d5b4c] transition-colors hover:bg-[#1d5b4c] hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer dark:border-[#3da88e] dark:text-[#45c4a3] dark:hover:bg-[#237562] dark:hover:text-white"
                   >
                     <BookOpen className="h-4 w-4" aria-hidden="true" />
                     <span>Mulai Latihan {cat}</span>
@@ -518,69 +539,79 @@ export function HomeView({
         </ul>
 
         {/* Community Verified Drive References with Contributor & Date */}
-        {communityDrives.length > 0 && (
-          <div className="mt-5">
-            <h3 className="text-xs font-semibold text-[#4a5550] dark:text-[#a8b5af]">
-              Referensi Materi Kontributor Terverifikasi ({communityDrives.length})
-            </h3>
-            <ul className="mt-2.5 divide-y divide-[#e8e5dd] rounded-lg border border-[#e2dfd7] bg-white dark:divide-[#24302b] dark:border-[#2a3832] dark:bg-[#121816]">
-              {communityDrives.map((item) => {
-                const isMine = Boolean(currentUser && item.contributorUid === currentUser.uid);
-                return (
-                  <li
-                    key={item.id}
-                    className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold text-[#18221e] dark:text-[#edf2ef]">
-                        {item.label}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5c6660] dark:text-[#9aa8a2]">
-                        <span className="inline-flex items-center gap-1">
-                          <UserIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          <span>Pemberi referensi: {item.contributorName}</span>
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1 tabular-nums">
-                          <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          <span>{formatReferenceDate(item.addedAt)}</span>
-                        </span>
-                        {item.detectedTopics && item.detectedTopics.length > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-[#1d5b4c] dark:text-[#45c4a3]">
-                              {item.detectedTopics.join(' / ')}
-                            </span>
-                          </>
-                        )}
+        {isDrivesLoading ? (
+          <DriveReferencesSkeleton />
+        ) : (
+          communityDrives.length > 0 && (
+            <div className="mt-5">
+              <h3 className="text-xs font-semibold text-[#4a5550] dark:text-[#a8b5af]">
+                Referensi Materi Kontributor Terverifikasi ({communityDrives.length})
+              </h3>
+              <ul className="mt-2.5 divide-y divide-[#e8e5dd] rounded-lg border border-[#e2dfd7] bg-white dark:divide-[#24302b] dark:border-[#2a3832] dark:bg-[#121816]">
+                {communityDrives.map((item) => {
+                  const isMine = Boolean(currentUser && item.contributorUid === currentUser.uid);
+                  const isDeletingThis = deletingDriveId === item.id;
+                  return (
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-[#18221e] dark:text-[#edf2ef]">
+                          {item.label}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5c6660] dark:text-[#9aa8a2]">
+                          <span className="inline-flex items-center gap-1">
+                            <UserIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>Pemberi referensi: {item.contributorName}</span>
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{formatReferenceDate(item.addedAt)}</span>
+                          </span>
+                          {item.detectedTopics && item.detectedTopics.length > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-[#1d5b4c] dark:text-[#45c4a3]">
+                                {item.detectedTopics.join(' / ')}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate text-xs font-semibold text-[#1d5b4c] hover:underline dark:text-[#45c4a3]"
+                        >
+                          <span className="truncate">{item.url}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </a>
                       </div>
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate text-xs font-semibold text-[#1d5b4c] hover:underline dark:text-[#45c4a3]"
-                      >
-                        <span className="truncate">{item.url}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      </a>
-                    </div>
 
-                    {isMine && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveCommunityDrive(item.id)}
-                        aria-label={`Hapus tautan ${item.label}`}
-                        className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#991b1b] hover:bg-[#fef2f2] cursor-pointer dark:text-[#f87171] dark:hover:bg-[#451a1a]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Hapus</span>
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+                      {isMine && (
+                        <button
+                          type="button"
+                          disabled={isDeletingThis}
+                          onClick={() => onRemoveCommunityDrive(item.id)}
+                          aria-label={`Hapus tautan ${item.label}`}
+                          className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#991b1b] hover:bg-[#fef2f2] disabled:opacity-60 cursor-pointer dark:text-[#f87171] dark:hover:bg-[#451a1a]"
+                        >
+                          {isDeletingThis ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>{isDeletingThis ? 'Menghapus...' : 'Hapus'}</span>
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )
         )}
 
         {/* Form Tambah Tautan Google Drive dengan Deteksi Materi CPNS */}
@@ -671,6 +702,12 @@ export function HomeView({
                 </div>
               </div>
 
+              {(isVerifyingDrive || driveVerificationStage) && (
+                <DriveVerificationProgress
+                  stageLabel={driveVerificationStage || 'Memeriksa tautan & materi Google Drive...'}
+                />
+              )}
+
               {driveStatus && (
                 <div
                   role={driveStatus.type === 'error' ? 'alert' : 'status'}
@@ -689,7 +726,11 @@ export function HomeView({
       </section>
 
       {/* Grafik SVG Perkembangan Skor */}
-      <ScoreProgressChart history={scoreHistory} onClearHistory={onClearHistory} />
+      <ScoreProgressChart
+        history={scoreHistory}
+        isClearing={isClearingHistory}
+        onClearHistory={onClearHistory}
+      />
     </main>
   );
 }

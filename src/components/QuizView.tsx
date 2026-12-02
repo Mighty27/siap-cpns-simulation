@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Flag,
+  Loader2,
   Lock,
   SkipForward,
   X,
@@ -51,6 +52,7 @@ export function QuizView({
   const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [showPendingModal, setShowPendingModal] = useState(false);
+  const [isSubmittingFinish, setIsSubmittingFinish] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -116,11 +118,17 @@ export function QuizView({
     }
   };
 
+  const triggerFinish = () => {
+    if (isSubmittingFinish) return;
+    setIsSubmittingFinish(true);
+    onFinishSession(answers, elapsedSeconds);
+  };
+
   const handleAttemptFinish = () => {
     if (pending.totalPending > 0) {
       setShowPendingModal(true);
     } else {
-      onFinishSession(answers, elapsedSeconds);
+      triggerFinish();
     }
   };
 
@@ -170,10 +178,15 @@ export function QuizView({
           <button
             type="button"
             onClick={handleAttemptFinish}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#1d5b4c] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#16473b] whitespace-nowrap cursor-pointer dark:bg-[#237562] dark:hover:bg-[#1d5b4c]"
+            disabled={isSubmittingFinish}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#1d5b4c] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#16473b] disabled:opacity-60 whitespace-nowrap cursor-pointer dark:bg-[#237562] dark:hover:bg-[#1d5b4c]"
           >
-            <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Selesai Ujian</span>
+            {isSubmittingFinish ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{isSubmittingFinish ? 'Menghitung...' : 'Selesai Ujian'}</span>
           </button>
         </div>
       </div>
@@ -545,13 +558,15 @@ export function QuizView({
               </button>
               <button
                 type="button"
+                disabled={isSubmittingFinish}
                 onClick={() => {
                   setShowPendingModal(false);
-                  onFinishSession(answers, elapsedSeconds);
+                  triggerFinish();
                 }}
-                className="rounded-lg bg-[#1d5b4c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#16473b] cursor-pointer dark:bg-[#237562] dark:hover:bg-[#1d5b4c]"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#1d5b4c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#16473b] disabled:opacity-60 cursor-pointer dark:bg-[#237562] dark:hover:bg-[#1d5b4c]"
               >
-                Kumpulkan Sekarang
+                {isSubmittingFinish && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                <span>{isSubmittingFinish ? 'Menghitung...' : 'Kumpulkan Sekarang'}</span>
               </button>
             </div>
           </div>

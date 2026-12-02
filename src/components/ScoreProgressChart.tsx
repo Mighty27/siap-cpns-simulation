@@ -1,11 +1,17 @@
+import { Loader2 } from 'lucide-react';
 import { ScoreHistoryEntry } from '../types/cpns';
 
 interface ScoreProgressChartProps {
   history: ScoreHistoryEntry[];
+  isClearing?: boolean;
   onClearHistory: () => void;
 }
 
-export function ScoreProgressChart({ history, onClearHistory }: ScoreProgressChartProps) {
+export function ScoreProgressChart({
+  history,
+  isClearing = false,
+  onClearHistory,
+}: ScoreProgressChartProps) {
   const width = 760;
   const height = 250;
   const padLeft = 52;
@@ -75,10 +81,12 @@ export function ScoreProgressChart({ history, onClearHistory }: ScoreProgressCha
           {recent.length > 0 && (
             <button
               type="button"
+              disabled={isClearing}
               onClick={onClearHistory}
-              className="ml-2 text-xs font-semibold text-[#991b1b] hover:underline dark:text-[#f87171] cursor-pointer"
+              className="ml-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#991b1b] hover:underline disabled:opacity-60 dark:text-[#f87171] cursor-pointer"
             >
-              Reset Grafik
+              {isClearing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              <span>{isClearing ? 'Menghapus...' : 'Reset Grafik'}</span>
             </button>
           )}
         </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, RotateCcw, Upload, X } from 'lucide-react';
+import { Download, Loader2, RotateCcw, Upload, X } from 'lucide-react';
 import { Question } from '../types/cpns';
 import { validateQuestionBankPayload } from '../utils/quizLogic';
 
@@ -21,6 +21,8 @@ export function QuestionBankModal({
   const [jsonText, setJsonText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [isReadingFile, setIsReadingFile] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -43,23 +45,31 @@ export function QuestionBankModal({
   const handleSave = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
-    try {
-      const parsed = JSON.parse(jsonText);
-      const check = validateQuestionBankPayload(parsed);
-      if (!check.valid || !check.questions) {
-        setErrorMsg(check.error || 'Format JSON bank soal tidak valid.');
-        return;
+    setIsSaving(true);
+    window.setTimeout(() => {
+      try {
+        const parsed = JSON.parse(jsonText);
+        const check = validateQuestionBankPayload(parsed);
+        if (!check.valid || !check.questions) {
+          setErrorMsg(check.error || 'Format JSON bank soal tidak valid.');
+          return;
+        }
+        onSaveQuestions(check.questions);
+        setSuccessMsg(`Berhasil menyimpan ${check.questions.length} soal ke bank soal lokal.`);
+      } catch {
+        setErrorMsg('Teks bukan JSON yang valid. Periksa tanda kurung dan koma.');
+      } finally {
+        setIsSaving(false);
       }
-      onSaveQuestions(check.questions);
-      setSuccessMsg(`Berhasil menyimpan ${check.questions.length} soal ke bank soal lokal.`);
-    } catch {
-      setErrorMsg('Teks bukan JSON yang valid. Periksa tanda kurung dan koma.');
-    }
+    }, 120);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setIsReadingFile(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -67,6 +77,11 @@ export function QuestionBankModal({
         setErrorMsg(null);
         setSuccessMsg('Berkas JSON dimuat ke editor. Klik "Simpan JSON" untuk menerapkan.');
       }
+      setIsReadingFile(false);
+    };
+    reader.onerror = () => {
+      setErrorMsg('Gagal membaca berkas JSON yang dipilih.');
+      setIsReadingFile(false);
     };
     reader.readAsText(file);
   };
@@ -114,11 +129,16 @@ export function QuestionBankModal({
         <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex items-center gap-2 rounded-lg border border-[#d6d2c7] bg-white px-3 py-2 text-xs font-semibold text-[#18221e] hover:bg-[#efece4] cursor-pointer dark:border-[#2c3a34] dark:bg-[#1e2824] dark:text-[#edf2ef] dark:hover:bg-[#26332e]">
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Impor Berkas JSON</span>
+              {isReadingFile ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{isReadingFile ? 'Membaca Berkas...' : 'Impor Berkas JSON'}</span>
               <input
                 type="file"
                 accept=".json,application/json"
+                disabled={isReadingFile || isSaving}
                 onChange={handleFileUpload}
                 className="sr-only"
               />
@@ -189,9 +209,11 @@ export function QuestionBankModal({
           <button
             type="button"
             onClick={handleSave}
-            className="rounded-lg bg-[#1d5b4c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#16473b] cursor-pointer dark:bg-[#237562] dark:hover:bg-[#1d5b4c]"
+            disabled={isSaving || isReadingFile}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#1d5b4c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#16473b] disabled:opacity-60 cursor-pointer dark:bg-[#237562] dark:hover:bg-[#1d5b4c]"
           >
-            Simpan JSON
+            {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+            <span>{isSaving ? 'Menyimpan...' : 'Simpan JSON'}</span>
           </button>
         </div>
       </div>

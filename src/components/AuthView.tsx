@@ -17,6 +17,7 @@ interface AuthViewProps {
   initialTab?: 'login' | 'register';
   contextNotice?: string | null;
   canReturnBack?: boolean;
+  onAuthBusyChange?: (busy: boolean) => void;
   onSuccessBackHome: () => void;
 }
 
@@ -47,6 +48,7 @@ export function AuthView({
   initialTab = 'login',
   contextNotice,
   canReturnBack = false,
+  onAuthBusyChange,
   onSuccessBackHome,
 }: AuthViewProps) {
   const [tab, setTab] = useState<'login' | 'register'>(initialTab);
@@ -54,21 +56,30 @@ export function AuthView({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  const setBusyState = (busy: boolean, label: string | null = null) => {
+    setIsSubmitting(busy);
+    setLoadingLabel(label);
+    onAuthBusyChange?.(busy);
+  };
 
   const handleGoogleAuth = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
-    setIsSubmitting(true);
+    setBusyState(true, 'Menghubungkan jendela login Google...');
     try {
       const cred = await signInWithPopup(auth, googleProvider);
+      setLoadingLabel('Menyiapkan profil akun Anda...');
       await ensureUserProfileDoc(cred.user);
       onSuccessBackHome();
     } catch (err) {
       setErrorMsg(mapFirebaseAuthError(err));
     } finally {
-      setIsSubmitting(false);
+      setBusyState(false, null);
     }
   };
 
@@ -88,18 +99,25 @@ export function AuthView({
       return;
     }
 
-    setIsSubmitting(true);
+    setBusyState(
+      true,
+      tab === 'register'
+        ? 'Mendaftarkan akun baru SiapCPNS...'
+        : 'Memverifikasi email dan kata sandi...'
+    );
     try {
       if (tab === 'register') {
         const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+        setLoadingLabel('Menyimpan nama kontributor & mengirim email verifikasi...');
         await updateProfile(cred.user, { displayName: fullName.trim().slice(0, 80) });
         await sendEmailVerification(cred.user);
         setInfoMsg(
-          'Akun berhasil didaftarkan! Tautan verifikasi telah dikirim ke email Anda. Klik tautan tersebut lalu muat ulang agar Anda dapat menambahkan referensi materi Drive.'
+          'Akun berhasil didaftarkan! Tautan verifikasi telah dikirim ke email Anda. Klik tautan tersebut lalu periksa status di bawah agar Anda dapat menambahkan referensi materi Drive.'
         );
       } else {
         const cred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
         if (cred.user.emailVerified) {
+          setLoadingLabel('Menyiapkan ruang latihan & riwayat skor...');
           await ensureUserProfileDoc(cred.user);
           onSuccessBackHome();
         } else {
@@ -111,7 +129,7 @@ export function AuthView({
     } catch (err) {
       setErrorMsg(mapFirebaseAuthError(err));
     } finally {
-      setIsSubmitting(false);
+      setBusyState(false, null);
     }
   };
 
@@ -119,21 +137,55 @@ export function AuthView({
     if (!currentUser) return;
     setErrorMsg(null);
     setInfoMsg(null);
-    setIsSubmitting(true);
+    setBusyState(true, 'Mengirim ulang tautan verifikasi email...');
     try {
       await sendEmailVerification(currentUser);
       setInfoMsg('Email verifikasi baru telah dikirim. Periksa kotak masuk atau folder spam Anda.');
     } catch (err) {
       setErrorMsg(mapFirebaseAuthError(err));
     } finally {
-      setIsSubmitting(false);
+      setBusyState(false, null);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    if (!currentUser) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setBusyState(true, 'Memeriksa status verifikasi email...');
+    try {
+      await currentUser.reload();
+      if (currentUser.emailVerified) {
+        setLoadingLabel('Verifikasi berhasil! Menyiapkan akun...');
+        await ensureUserProfileDoc(currentUser);
+        onSuccessBackHome();
+      } else {
+        setInfoMsg(
+          'Email masih tercatat belum terverifikasi. Klik tautan di kotak masuk Anda lalu coba periksa kembali.'
+        );
+      }
+    } catch (err) {
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setBusyState(false, null);
     }
   };
 
   const handleSignOut = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
-    await signOut(auth);
+    setIsSigningOut(true);
+    setLoadingLabel('Mengakhiri sesi akun...');
+    onAuthBusyChange?.(true);
+    try {
+      await signOut(auth);
+    } catch (err) {
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setIsSigningOut(false);
+      setLoadingLabel(null);
+      onAuthBusyChange?.(false);
+    }
   };
 
   if (currentUser) {
@@ -180,19 +232,32 @@ export function AuthView({
                   <button
                     type="button"
                     onClick={handleResendVerification}
-                    disabled={isSubmitting}
-                    className="rounded-md bg-[#92400e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#78350f] cursor-pointer"
+                    disabled={isSubmitting || isSigningOut}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#92400e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#78350f] disabled:opacity-60 cursor-pointer"
                   >
-                    Kirim Ulang Verifikasi
+                    {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                    <span>Kirim Ulang Verifikasi</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.location.reload()}
-                    className="rounded-md border border-[#d97706] px-3 py-1.5 text-xs font-semibold text-[#92400e] dark:text-[#fcd34d] cursor-pointer"
+                    onClick={handleCheckVerification}
+                    disabled={isSubmitting || isSigningOut}
+                    className="rounded-md border border-[#d97706] px-3 py-1.5 text-xs font-semibold text-[#92400e] disabled:opacity-60 dark:text-[#fcd34d] cursor-pointer"
                   >
-                    Saya Sudah Verifikasi (Muat Ulang)
+                    Saya Sudah Verifikasi (Periksa)
                   </button>
                 </div>
+              </div>
+            )}
+
+            {(isSubmitting || isSigningOut) && loadingLabel && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 rounded-lg border border-[#cde6dd] bg-[#eef7f4] px-3.5 py-2.5 text-xs font-medium text-[#15483b] dark:border-[#235447] dark:bg-[#122b24] dark:text-[#a7e3d1]"
+              >
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                <span>{loadingLabel}</span>
               </div>
             )}
 
@@ -212,17 +277,23 @@ export function AuthView({
             <button
               type="button"
               onClick={onSuccessBackHome}
-              className="rounded-lg bg-[#1d5b4c] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#16473b] cursor-pointer dark:bg-[#237562]"
+              disabled={isSubmitting || isSigningOut}
+              className="rounded-lg bg-[#1d5b4c] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#16473b] disabled:opacity-60 cursor-pointer dark:bg-[#237562]"
             >
               Lanjut ke Latihan & Referensi
             </button>
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#d6d2c7] bg-white px-4 py-2.5 text-xs font-semibold text-[#991b1b] hover:bg-[#fef2f2] cursor-pointer dark:border-[#2c3a34] dark:bg-[#121816] dark:text-[#f87171] dark:hover:bg-[#451a1a]"
+              disabled={isSubmitting || isSigningOut}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#d6d2c7] bg-white px-4 py-2.5 text-xs font-semibold text-[#991b1b] hover:bg-[#fef2f2] disabled:opacity-60 cursor-pointer dark:border-[#2c3a34] dark:bg-[#121816] dark:text-[#f87171] dark:hover:bg-[#451a1a]"
             >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Keluar dari Akun</span>
+              {isSigningOut ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{isSigningOut ? 'Keluar...' : 'Keluar dari Akun'}</span>
             </button>
           </div>
         </section>
@@ -271,13 +342,14 @@ export function AuthView({
           <button
             type="button"
             role="tab"
+            disabled={isSubmitting}
             aria-selected={tab === 'login'}
             onClick={() => {
               setTab('login');
               setErrorMsg(null);
               setInfoMsg(null);
             }}
-            className={`rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`rounded-md py-2 text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer ${
               tab === 'login'
                 ? 'bg-white text-[#18221e] shadow-xs dark:bg-[#1e2824] dark:text-[#edf2ef]'
                 : 'text-[#5c6660] hover:text-[#18221e] dark:text-[#9aa8a2] dark:hover:text-[#edf2ef]'
@@ -288,13 +360,14 @@ export function AuthView({
           <button
             type="button"
             role="tab"
+            disabled={isSubmitting}
             aria-selected={tab === 'register'}
             onClick={() => {
               setTab('register');
               setErrorMsg(null);
               setInfoMsg(null);
             }}
-            className={`rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`rounded-md py-2 text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer ${
               tab === 'register'
                 ? 'bg-white text-[#18221e] shadow-xs dark:bg-[#1e2824] dark:text-[#edf2ef]'
                 : 'text-[#5c6660] hover:text-[#18221e] dark:text-[#9aa8a2] dark:hover:text-[#edf2ef]'
@@ -358,12 +431,13 @@ export function AuthView({
                 id="auth-fullname"
                 type="text"
                 required
+                disabled={isSubmitting}
                 minLength={2}
                 maxLength={80}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Mis. Andi Pratama"
-                className="mt-1.5 w-full rounded-lg border border-[#d6d2c7] bg-white px-3.5 py-2.5 text-sm text-[#18221e] focus:border-[#1d5b4c] focus:outline-none dark:border-[#2c3a34] dark:bg-[#121816] dark:text-[#edf2ef] dark:focus:border-[#45c4a3]"
+                className="mt-1.5 w-full rounded-lg border border-[#d6d2c7] bg-white px-3.5 py-2.5 text-sm text-[#18221e] focus:border-[#1d5b4c] focus:outline-none disabled:opacity-60 dark:border-[#2c3a34] dark:bg-[#121816] dark:text-[#edf2ef] dark:focus:border-[#45c4a3]"
               />
             </div>
           )}
@@ -379,10 +453,11 @@ export function AuthView({
               id="auth-email"
               type="email"
               required
+              disabled={isSubmitting}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nama@contoh.com"
-              className="mt-1.5 w-full rounded-lg border border-[#d6d2c7] bg-white px-3.5 py-2.5 text-sm text-[#18221e] focus:border-[#1d5b4c] focus:outline-none dark:border-[#2c3a34] dark:bg-[#121816] dark:text-[#edf2ef] dark:focus:border-[#45c4a3]"
+              className="mt-1.5 w-full rounded-lg border border-[#d6d2c7] bg-white px-3.5 py-2.5 text-sm text-[#18221e] focus:border-[#1d5b4c] focus:outline-none disabled:opacity-60 dark:border-[#2c3a34] dark:bg-[#121816] dark:text-[#edf2ef] dark:focus:border-[#45c4a3]"
             />
           </div>
 
@@ -397,13 +472,25 @@ export function AuthView({
               id="auth-password"
               type="password"
               required
+              disabled={isSubmitting}
               minLength={6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimal 6 karakter"
-              className="mt-1.5 w-full rounded-lg border border-[#d6d2c7] bg-white px-3.5 py-2.5 text-sm text-[#18221e] focus:border-[#1d5b4c] focus:outline-none dark:border-[#2c3a34] dark:bg-[#121816] dark:text-[#edf2ef] dark:focus:border-[#45c4a3]"
+              className="mt-1.5 w-full rounded-lg border border-[#d6d2c7] bg-white px-3.5 py-2.5 text-sm text-[#18221e] focus:border-[#1d5b4c] focus:outline-none disabled:opacity-60 dark:border-[#2c3a34] dark:bg-[#121816] dark:text-[#edf2ef] dark:focus:border-[#45c4a3]"
             />
           </div>
+
+          {isSubmitting && loadingLabel && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 rounded-lg border border-[#cde6dd] bg-[#eef7f4] px-3.5 py-2.5 text-xs font-medium text-[#15483b] dark:border-[#235447] dark:bg-[#122b24] dark:text-[#a7e3d1]"
+            >
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+              <span>{loadingLabel}</span>
+            </div>
+          )}
 
           {errorMsg && (
             <div
@@ -433,7 +520,15 @@ export function AuthView({
             ) : (
               <Mail className="h-4 w-4" aria-hidden="true" />
             )}
-            <span>{tab === 'login' ? 'Masuk dengan Email' : 'Daftar Sekarang'}</span>
+            <span>
+              {isSubmitting
+                ? tab === 'login'
+                  ? 'Memproses Masuk...'
+                  : 'Mendaftarkan Akun...'
+                : tab === 'login'
+                  ? 'Masuk dengan Email'
+                  : 'Daftar Sekarang'}
+            </span>
           </button>
         </form>
       </section>
@@ -443,8 +538,9 @@ export function AuthView({
           <span>Ingin langsung mencoba simulasi soal tanpa menyimpan akun? </span>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onSuccessBackHome}
-            className="font-semibold text-[#1d5b4c] hover:underline cursor-pointer dark:text-[#45c4a3]"
+            className="font-semibold text-[#1d5b4c] hover:underline disabled:opacity-50 cursor-pointer dark:text-[#45c4a3]"
           >
             Lanjut sebagai Tamu
           </button>
