@@ -111,7 +111,7 @@ export function parseSafeDriveUrl(rawUrl: string): {
   }
 }
 
-async function fetchTextWithTimeout(url: string, timeoutMs = 4500): Promise<string | null> {
+async function fetchTextWithTimeout(url: string, timeoutMs = 3000): Promise<string | null> {
   try {
     const res = await fetch(url, {
       method: 'GET',
@@ -252,56 +252,77 @@ const QUESTION_BATCH_SCHEMA = {
   },
 };
 
-function buildCategoryPrompt(category: Category, contextSummary: string): string {
+function buildCategoryPrompt(
+  category: Category,
+  contextSummary: string,
+  count = 15,
+  batchIndex = 1
+): string {
   const sharedContext = `Referensi Materi Google Drive CPNS:\n${contextSummary}\n`;
+  const tiuFocusByBatch = [
+    'Fokus utama: Analogi verbal, silogisme logika, dan penalaran analitis.',
+    'Fokus utama: Deret angka/huruf, berhitung cepat, dan pecahan/persentase.',
+    'Fokus utama: Perbandingan kuantitatif, aritmatika sosial, dan soal cerita jarak/waktu/kecepatan.',
+  ];
+  const twkFocusByBatch = [
+    'Fokus utama: Pengamalan Pancasila, UUD 1945 (pasal dan amandemen), serta NKRI.',
+    'Fokus utama: Nasionalisme, Bela Negara, Integritas ASN, dan Bhinneka Tunggal Ika.',
+    'Fokus utama: Bahasa Indonesia baku (EYD V, kalimat efektif) dan tata kelola pemerintahan.',
+  ];
+  const tkpFocusByBatch = [
+    'Fokus utama: Pelayanan Publik dan Profesionalisme kerja ASN.',
+    'Fokus utama: Jejaring Kerja dan Sosial Budaya di lingkungan instansi.',
+    'Fokus utama: Teknologi Informasi & Komunikasi (TIK) dan Anti Radikalisme.',
+  ];
+  const focusIdx = Math.max(0, Math.min(2, batchIndex - 1));
 
   if (category === 'TIU') {
     return `${sharedContext}
-Buatlah TEPAT 15 soal baru Tes Intelegensi Umum (TIU) CPNS SKD standar CAT BKN berdasarkan daftar materi dan ruang lingkup referensi Google Drive di atas.
-Distribusi topik wajib mencakup:
-- Analogi verbal, silogisme, penalaran analitis (5 soal)
-- Deret angka/huruf, berhitung cepat, perbandingan kuantitatif, aritmatika sosial, statistika/peluang (10 soal)
+Buatlah TEPAT ${count} soal baru Tes Intelegensi Umum (TIU) CPNS SKD standar CAT BKN berdasarkan materi Drive di atas (Paket #${batchIndex}).
+${count < 15 ? tiuFocusByBatch[focusIdx] : 'Cakup analogi, silogisme, analitis, deret, perbandingan kuantitatif, dan aritmatika.'}
 Aturan ketat:
 1. Setiap soal memiliki TEPAT 5 opsi jawaban (indeks 0..4).
-2. Untuk TIU, tepat 1 opsi benar memiliki score = 5 dan 4 opsi lain memiliki score = 0.
+2. Tepat 1 opsi benar bernilai score = 5 dan 4 opsi lain bernilai score = 0.
 3. correctIndex harus sama dengan indeks opsi yang bernilai 5.
-4. Sertakan explanation lengkap langkah demi langkah (rumus/logika yang akurat).`;
+4. Sertakan explanation ringkas namun jelas langkah perhitungannya.`;
   }
 
   if (category === 'TWK') {
     return `${sharedContext}
-Buatlah TEPAT 15 soal baru Tes Wawasan Kebangsaan (TWK) CPNS SKD standar CAT BKN berdasarkan materi SKD Google Drive di atas.
-Distribusi topik wajib mencakup:
-- Nasionalisme, Integritas, Bela Negara, Pilar Negara (Pancasila, UUD 1945, Bhinneka Tunggal Ika, NKRI), Bahasa Indonesia (EYD V & kalimat efektif), dan tata kelola ASN BerAKHLAK.
+Buatlah TEPAT ${count} soal baru Tes Wawasan Kebangsaan (TWK) CPNS SKD standar CAT BKN berdasarkan materi Drive di atas (Paket #${batchIndex}).
+${count < 15 ? twkFocusByBatch[focusIdx] : 'Cakup Nasionalisme, Integritas, Bela Negara, Pilar Negara, dan Bahasa Indonesia baku.'}
 Aturan ketat:
-1. Soal berbentuk studi kasus penalaran kebangsaan dan konstitusi (HOTS), bukan sekadar hafalan tahun semata.
+1. Soal berbentuk studi kasus penalaran kebangsaan (HOTS).
 2. Setiap soal memiliki TEPAT 5 opsi jawaban (indeks 0..4).
-3. Tepat 1 opsi benar memiliki score = 5 dan 4 opsi lain memiliki score = 0.
+3. Tepat 1 opsi benar bernilai score = 5 dan 4 opsi lain bernilai score = 0.
 4. correctIndex harus sama dengan indeks opsi yang bernilai 5.
-5. Sertakan explanation lengkap yang mengacu pada pasal UUD 1945, sila Pancasila, atau kaidah baku terkait.`;
+5. Sertakan explanation ringkas mengacu pada pasal UUD 1945, sila Pancasila, atau kaidah EYD V.`;
   }
 
   return `${sharedContext}
-Buatlah TEPAT 15 soal baru Tes Karakteristik Pribadi (TKP) CPNS SKD standar CAT BKN berdasarkan materi SKD Google Drive di atas.
-Distribusi topik wajib mencakup:
-- Pelayanan Publik, Jejaring Kerja, Sosial Budaya, Teknologi Informasi & Komunikasi (TIK), Profesionalisme, dan Anti Radikalisme.
+Buatlah TEPAT ${count} soal baru Tes Karakteristik Pribadi (TKP) CPNS SKD standar CAT BKN berdasarkan materi Drive di atas (Paket #${batchIndex}).
+${count < 15 ? tkpFocusByBatch[focusIdx] : 'Cakup Pelayanan Publik, Jejaring Kerja, Sosial Budaya, TIK, Profesionalisme, dan Anti Radikalisme.'}
 Aturan ketat:
-1. Setiap soal berupa skenario situasi kerja ASN yang realistis.
-2. Setiap soal memiliki TEPAT 5 opsi jawaban dengan rentang skor UNIK 5, 4, 3, 2, dan 1 (tidak boleh ada skor 0 atau skor kembar dalam satu soal).
-3. WAJIB mengisi properti "reason" pada setiap opsi (A–E) menjelaskan alasan mengapa opsi tersebut bernilai skor 5, 4, 3, 2, atau 1.
+1. Soal berupa skenario situasi kerja ASN realistis dan ringkas.
+2. Setiap soal memiliki TEPAT 5 opsi jawaban dengan rentang skor UNIK 5, 4, 3, 2, dan 1 (tidak boleh ada 0 atau skor kembar).
+3. WAJIB isi properti "reason" singkat (1 kalimat) pada setiap opsi A–E sesuai skornya.
 4. correctIndex harus menunjuk ke indeks opsi yang memiliki score = 5.
-5. Sertakan explanation ringkas prinsip perilaku ASN terbaik pada soal tersebut.`;
+5. Sertakan explanation singkat 1 kalimat prinsip perilaku ASN terbaik.`;
 }
 
 function normalizeBatchQuestions(
   rawList: unknown,
-  category: Category
+  category: Category,
+  expectedCount = 15,
+  batchIndex = 1
 ): GeneratedQuestion[] {
   if (!Array.isArray(rawList)) {
     throw new Error(`Respons Gemini untuk kategori ${category} bukan array JSON.`);
   }
 
-  return rawList.slice(0, 15).map((item: any, idx: number) => {
+  const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+
+  return rawList.slice(0, expectedCount).map((item: any, idx: number) => {
     const rawOptions = Array.isArray(item?.options) ? item.options.slice(0, 5) : [];
     while (rawOptions.length < 5) {
       rawOptions.push({ text: `Pilihan ${rawOptions.length + 1}`, score: category === 'TKP' ? 1 : 0 });
@@ -311,7 +332,6 @@ function normalizeBatchQuestions(
     let correctIndex: number;
 
     if (category === 'TKP') {
-      // Ensure unique scores 5..1 even if model duplicates a score
       const used = new Set<number>();
       const fallbackScores = [5, 4, 3, 2, 1];
       options = rawOptions.map((o: any, oIdx: number) => {
@@ -341,7 +361,7 @@ function normalizeBatchQuestions(
     }
 
     return {
-      id: `${category.toLowerCase()}-ai-${Date.now()}-${idx + 1}`,
+      id: `${category.toLowerCase()}-ai-${nonce}-b${batchIndex}-${idx + 1}`,
       category,
       topic: String(item?.topic || category).trim(),
       question: String(item?.question || `Soal ${category} #${idx + 1}`).trim(),
@@ -352,16 +372,51 @@ function normalizeBatchQuestions(
   });
 }
 
-export async function regenerateQuestionsFromDrive(
-  driveLinks: DriveInputLink[]
-): Promise<RegenerateResult> {
+function getCandidateModels(): string[] {
+  const envModel = process.env.GEMINI_MODEL?.trim();
+  const defaults = ['gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-4-hydrogen'];
+  const list = envModel ? [envModel, ...defaults] : defaults;
+  return [...new Set(list)];
+}
+
+function isModelFallbackError(err: unknown): { shouldRetry: boolean; delayMs: number } {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('404') || msg.includes('NOT_FOUND')) {
+    return { shouldRetry: true, delayMs: 0 };
+  }
+  if (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('DEADLINE_EXCEEDED')
+  ) {
+    return { shouldRetry: true, delayMs: 250 };
+  }
+  return { shouldRetry: false, delayMs: 0 };
+}
+
+function createGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
       'GEMINI_API_KEY belum tersedia di environment server. Tambahkan secret GEMINI_API_KEY untuk men-generate soal baru.'
     );
   }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
 
+export async function digestDriveSources(driveLinks: DriveInputLink[]): Promise<{
+  sources: DriveSourceDigest[];
+  contextSummary: string;
+}> {
   const validInputs = Array.isArray(driveLinks) ? driveLinks.slice(0, 12) : [];
   const sources = await Promise.all(validInputs.map((link) => scrapePublicDriveSource(link)));
   const acceptedSources = sources.filter((s) => s.status !== 'rejected');
@@ -371,62 +426,104 @@ export async function regenerateQuestionsFromDrive(
   }
 
   const contextSummary = acceptedSources
-    .map(
-      (s, idx) =>
-        `${idx + 1}. ${s.label} (${s.url})\n   Ringkasan: ${s.excerpt}`
-    )
-    .join('\n');
+    .map((s, idx) => `${idx + 1}. ${s.label} (${s.url})\n   Ringkasan: ${s.excerpt}`)
+    .join('\n')
+    .slice(0, 6000);
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return { sources, contextSummary };
+}
 
-  const primaryModel = 'gemini-4-hydrogen';
-  const fallbackModel = 'gemini-3.1-flash-lite';
-  const categories: Category[] = ['TIU', 'TWK', 'TKP'];
+async function generateCategoryWithFallback(
+  ai: GoogleGenAI,
+  category: Category,
+  contextSummary: string,
+  count: number,
+  batchIndex: number
+): Promise<{ modelUsed: string; items: GeneratedQuestion[] }> {
+  const modelsToTry = getCandidateModels();
+  let lastErr: unknown;
 
-  const generateWithRetry = async (cat: Category) => {
-    const modelsToTry = [primaryModel, primaryModel, fallbackModel];
-    let lastErr: unknown;
+  for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
+    const targetModel = modelsToTry[attempt];
+    try {
+      const response = await ai.models.generateContent({
+        model: targetModel,
+        contents: buildCategoryPrompt(category, contextSummary, count, batchIndex),
+        config: {
+          systemInstruction:
+            'Anda penyusun soal CAT BKN CPNS SKD profesional. Keluarkan JSON valid yang akurat, padat, dan bebas ambiguitas.',
+          responseMimeType: 'application/json',
+          responseSchema: QUESTION_BATCH_SCHEMA,
+        },
+      });
 
-    for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
-      const targetModel = modelsToTry[attempt];
-      try {
-        const response = await ai.models.generateContent({
-          model: targetModel,
-          contents: buildCategoryPrompt(cat, contextSummary),
-          config: {
-            systemInstruction:
-              'Anda adalah penyusun soal CAT BKN CPNS SKD profesional. Keluarkan JSON valid yang akurat secara matematis, konstitusional, dan bebas ambiguitas.',
-            responseMimeType: 'application/json',
-            responseSchema: QUESTION_BATCH_SCHEMA,
-          },
-        });
-
-        const rawText = (response.text ?? '[]').trim();
-        const parsed = JSON.parse(rawText);
-        return { modelUsed: targetModel, items: normalizeBatchQuestions(parsed, cat) };
-      } catch (err) {
-        lastErr = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        const isTransient = msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429');
-        if (!isTransient || attempt === modelsToTry.length - 1) {
-          throw err;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 900 * (attempt + 1)));
+      const rawText = (response.text ?? '[]').trim();
+      const parsed = JSON.parse(rawText);
+      return {
+        modelUsed: targetModel,
+        items: normalizeBatchQuestions(parsed, category, count, batchIndex),
+      };
+    } catch (err) {
+      lastErr = err;
+      const { shouldRetry, delayMs } = isModelFallbackError(err);
+      if (!shouldRetry || attempt === modelsToTry.length - 1) {
+        throw err;
+      }
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
     }
-    throw lastErr;
-  };
+  }
 
-  const batches = await Promise.all(categories.map((cat) => generateWithRetry(cat)));
+  throw lastErr;
+}
+
+export async function regenerateQuestionBatch(params: {
+  driveLinks: DriveInputLink[];
+  category: Category;
+  count?: number;
+  batchIndex?: number;
+  contextSummary?: string;
+}): Promise<{
+  questions: GeneratedQuestion[];
+  sources?: DriveSourceDigest[];
+  generatedAt: string;
+  model: string;
+}> {
+  const ai = createGeminiClient();
+  const safeCount = Math.max(1, Math.min(15, Number(params.count) || 5));
+  const safeBatch = Math.max(1, Math.min(5, Number(params.batchIndex) || 1));
+
+  let contextSummary = typeof params.contextSummary === 'string' ? params.contextSummary.trim().slice(0, 6000) : '';
+  let sources: DriveSourceDigest[] | undefined;
+
+  if (!contextSummary) {
+    const digested = await digestDriveSources(params.driveLinks);
+    contextSummary = digested.contextSummary;
+    sources = digested.sources;
+  }
+
+  const batch = await generateCategoryWithFallback(ai, params.category, contextSummary, safeCount, safeBatch);
+  return {
+    questions: batch.items,
+    sources,
+    generatedAt: new Date().toISOString(),
+    model: batch.modelUsed,
+  };
+}
+
+export async function regenerateQuestionsFromDrive(
+  driveLinks: DriveInputLink[]
+): Promise<RegenerateResult> {
+  const ai = createGeminiClient();
+  const { sources, contextSummary } = await digestDriveSources(driveLinks);
+  const categories: Category[] = ['TIU', 'TWK', 'TKP'];
+
+  const batches = await Promise.all(
+    categories.map((cat) => generateCategoryWithFallback(ai, cat, contextSummary, 15, 1))
+  );
   const questions = [...batches[0].items, ...batches[1].items, ...batches[2].items];
-  const model = batches[0]?.modelUsed || primaryModel;
+  const model = batches[0]?.modelUsed || getCandidateModels()[0];
 
   return {
     questions,
@@ -434,6 +531,26 @@ export async function regenerateQuestionsFromDrive(
     generatedAt: new Date().toISOString(),
     model,
   };
+}
+
+export async function handleRegeneratePayload(payload: any): Promise<unknown> {
+  const driveLinks = Array.isArray(payload?.driveLinks) ? payload.driveLinks : [];
+
+  if (payload?.action === 'digest') {
+    return digestDriveSources(driveLinks);
+  }
+
+  if (payload?.category === 'TIU' || payload?.category === 'TWK' || payload?.category === 'TKP') {
+    return regenerateQuestionBatch({
+      driveLinks,
+      category: payload.category,
+      count: payload.count,
+      batchIndex: payload.batchIndex,
+      contextSummary: payload.contextSummary,
+    });
+  }
+
+  return regenerateQuestionsFromDrive(driveLinks);
 }
 
 export interface DriveVerificationResult {
@@ -533,7 +650,7 @@ Aturan Penilaian Ketat:
 2. Jika isi Drive adalah materi umum non-CPNS (mis. resep masakan, foto pribadi, musik, game, iklan, dokumen acak yang tidak berkaitan dengan tes CPNS/SKD/ASN), wajib set isCpnsMaterial = false.
 3. Jika isCpnsMaterial = true, isi detectedTopics dengan 1–6 topik CPNS spesifik yang terlihat dari materi tersebut (contoh: ["TIU", "Aritmatika", "Silogisme"]).`;
 
-  const modelsToTry = ['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+  const modelsToTry = getCandidateModels();
   let parsedVerdict: any = null;
   let lastErr: unknown;
 
@@ -553,12 +670,13 @@ Aturan Penilaian Ketat:
       break;
     } catch (err) {
       lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const isTransient = msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429');
-      if (!isTransient || attempt === modelsToTry.length - 1) {
+      const { shouldRetry, delayMs } = isModelFallbackError(err);
+      if (!shouldRetry || attempt === modelsToTry.length - 1) {
         throw err;
       }
-      await new Promise((resolve) => setTimeout(resolve, 900 * (attempt + 1)));
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
     }
   }
 

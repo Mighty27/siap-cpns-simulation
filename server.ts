@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  regenerateQuestionsFromDrive,
+  handleRegeneratePayload,
   verifyDriveCpnsMaterial,
 } from './server/regenerateService.ts';
 
@@ -29,8 +29,7 @@ app.post('/api/verify-drive', async (req, res) => {
 
 app.post('/api/regenerate', async (req, res) => {
   try {
-    const driveLinks = Array.isArray(req.body?.driveLinks) ? req.body.driveLinks : [];
-    const result = await regenerateQuestionsFromDrive(driveLinks);
+    const result = await handleRegeneratePayload(req.body ?? {});
     res.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal men-generate soal dari Gemini API.';

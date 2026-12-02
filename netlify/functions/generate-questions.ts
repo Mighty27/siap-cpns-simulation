@@ -1,4 +1,4 @@
-import { regenerateQuestionsFromDrive } from '../../server/regenerateService';
+import { handleRegeneratePayload } from '../../server/regenerateService';
 
 interface NetlifyEvent {
   httpMethod: string;
@@ -28,8 +28,7 @@ export const handler = async (event: NetlifyEvent) => {
 
   try {
     const payload = event.body ? JSON.parse(event.body) : {};
-    const driveLinks = Array.isArray(payload?.driveLinks) ? payload.driveLinks : [];
-    const result = await regenerateQuestionsFromDrive(driveLinks);
+    const result = await handleRegeneratePayload(payload);
 
     return {
       statusCode: 200,

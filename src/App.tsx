@@ -149,6 +149,26 @@ export default function App() {
     saveSettings(next);
   };
 
+  const postRegenerateJson = async (body: Record<string, unknown>) => {
+    const response = await fetch('/api/regenerate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const serverErr =
+        typeof payload?.error === 'string'
+          ? payload.error
+          : `Gagal menghubungi server (${response.status}).`;
+      const err = new Error(serverErr) as Error & { status?: number };
+      err.status = response.status;
+      throw err;
+    }
+    return payload;
+  };
+
   const runRegenerateWithLinks = async (
     refsToUse: DriveReference[],
     triggerSourceLabel?: string
@@ -156,8 +176,8 @@ export default function App() {
     setIsGenerating(true);
     setGenerationPhase(
       triggerSourceLabel
-        ? 'Mempelajari materi baru & menyusun 45 soal...'
-        : 'Menyusun 45 soal baru dari Drive...'
+        ? 'Mempelajari materi baru dari Drive...'
+        : 'Memindai referensi Google Drive...'
     );
     setGenerationFeedback(null);
 
@@ -167,39 +187,71 @@ export default function App() {
         url: r.url,
       }));
 
-      const response = await fetch('/api/regenerate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ driveLinks }),
+      // Step 1: Scrape & digest Drive references once (~1-3s)
+      const digestPayload = await postRegenerateJson({
+        action: 'digest',
+        driveLinks,
       });
+      const contextSummary =
+        typeof digestPayload?.contextSummary === 'string' ? digestPayload.contextSummary : '';
+      const sourcesList = Array.isArray(digestPayload?.sources) ? digestPayload.sources : [];
 
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(
-          typeof payload?.error === 'string'
-            ? payload.error
-            : `Gagal menghubungi server (${response.status}).`
+      // Step 2: Generate 45 questions in 3 rounds of 3x5 micro-batches (each call ~2-4s, safe for Netlify Free 10s limit)
+      const categories: Array<'TIU' | 'TWK' | 'TKP'> = ['TIU', 'TWK', 'TKP'];
+      const collectedQuestions: Question[] = [];
+
+      const fetchSingleBatch = async (cat: 'TIU' | 'TWK' | 'TKP', batchIndex: number) => {
+        const reqBody = {
+          driveLinks,
+          category: cat,
+          count: 5,
+          batchIndex,
+          contextSummary,
+        };
+        try {
+          return await postRegenerateJson(reqBody);
+        } catch (err: any) {
+          const st = Number(err?.status ?? 0);
+          if (st === 502 || st === 503 || st === 504 || st === 429) {
+            return await postRegenerateJson(reqBody);
+          }
+          throw err;
+        }
+      };
+
+      for (let round = 1; round <= 3; round++) {
+        setGenerationPhase(
+          triggerSourceLabel
+            ? `Menyusun soal materi baru ${round}/3...`
+            : `Menyusun paket soal ${round}/3 (${(round - 1) * 15}–${round * 15}/45)...`
         );
+        const roundResults = await Promise.all(
+          categories.map((cat) => fetchSingleBatch(cat, round))
+        );
+        for (const res of roundResults) {
+          if (Array.isArray(res?.questions)) {
+            collectedQuestions.push(...res.questions);
+          }
+        }
       }
 
-      const check = validateQuestionBankPayload(payload?.questions);
-      if (!check.valid || !check.questions) {
-        throw new Error(check.error || 'Format soal yang dihasilkan tidak valid.');
+      const check = validateQuestionBankPayload(collectedQuestions);
+      if (!check.valid || !check.questions || check.questions.length < 45) {
+        throw new Error(check.error || 'Jumlah soal yang dihasilkan kurang dari 45 butir.');
       }
 
-      setQuestions(check.questions);
-      saveQuestionBank(check.questions);
+      const finalBank = check.questions.slice(0, 45);
+      setQuestions(finalBank);
+      saveQuestionBank(finalBank);
 
-      const fetchedSources = Array.isArray(payload?.sources)
-        ? payload.sources.filter((s: { status?: string }) => s.status === 'fetched').length
-        : driveLinks.length;
+      const fetchedSources = sourcesList.filter((s: { status?: string }) => s.status === 'fetched').length;
 
       setGenerationFeedback({
         type: 'success',
         message: triggerSourceLabel
           ? `Materi "${triggerSourceLabel}" telah dipelajari! 45 soal baru (15 TIU, 15 TWK, 15 TKP) berhasil diperbarui otomatis.`
-          : `Berhasil menyusun ${check.questions.length} soal baru (15 TIU, 15 TWK, 15 TKP) dari referensi Google Drive.`,
-        detail: `${fetchedSources} dari ${driveLinks.length} sumber Drive dipindai menggunakan Gemini API.`,
+          : `Berhasil menyusun ${finalBank.length} soal baru (15 TIU, 15 TWK, 15 TKP) dari referensi Google Drive.`,
+        detail: `${fetchedSources || driveLinks.length} dari ${driveLinks.length} sumber Drive dipindai menggunakan Gemini API.`,
       });
     } catch (err) {
       const errMsg =
