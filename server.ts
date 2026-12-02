@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  formatAiServiceError,
   handleRegeneratePayload,
   verifyDriveCpnsMaterial,
 } from './server/regenerateService.ts';
@@ -21,9 +22,8 @@ app.post('/api/verify-drive', async (req, res) => {
     const verification = await verifyDriveCpnsMaterial({ url, label });
     res.status(verification.accepted ? 200 : 422).json(verification);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal memverifikasi tautan Google Drive.';
-    const status = message.includes('GEMINI_API_KEY') ? 503 : 400;
-    res.status(status).json({ accepted: false, reason: message, error: message });
+    const { statusCode, message } = formatAiServiceError(err);
+    res.status(statusCode).json({ accepted: false, reason: message, error: message });
   }
 });
 
@@ -32,9 +32,8 @@ app.post('/api/regenerate', async (req, res) => {
     const result = await handleRegeneratePayload(req.body ?? {});
     res.json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal men-generate soal dari Gemini API.';
-    const status = message.includes('GEMINI_API_KEY') ? 503 : 400;
-    res.status(status).json({ error: message });
+    const { statusCode, message } = formatAiServiceError(err);
+    res.status(statusCode).json({ error: message });
   }
 });
 

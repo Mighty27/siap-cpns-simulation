@@ -196,15 +196,33 @@ export default function App() {
         typeof digestPayload?.contextSummary === 'string' ? digestPayload.contextSummary : '';
       const sourcesList = Array.isArray(digestPayload?.sources) ? digestPayload.sources : [];
 
-      // Step 2: Generate 45 questions in 3 rounds of 3x5 micro-batches (each call ~2-4s, safe for Netlify Free 10s limit)
-      const categories: Array<'TIU' | 'TWK' | 'TKP'> = ['TIU', 'TWK', 'TKP'];
+      // Step 2: Generate 45 questions in 7 fast batches:
+      // TIU (8+7), TWK (8+7), TKP (5+5+5 because TKP includes 5 option reasons per question).
+      // Keeps every Netlify call safely <10s while minimizing Free Tier quota usage.
+      const batchPlan: Array<Array<{ category: 'TIU' | 'TWK' | 'TKP'; count: number; batchIndex: number }>> = [
+        [
+          { category: 'TIU', count: 8, batchIndex: 1 },
+          { category: 'TIU', count: 7, batchIndex: 2 },
+        ],
+        [
+          { category: 'TWK', count: 8, batchIndex: 1 },
+          { category: 'TWK', count: 7, batchIndex: 2 },
+        ],
+        [
+          { category: 'TKP', count: 5, batchIndex: 1 },
+          { category: 'TKP', count: 5, batchIndex: 2 },
+        ],
+        [
+          { category: 'TKP', count: 5, batchIndex: 3 },
+        ],
+      ];
       const collectedQuestions: Question[] = [];
 
-      const fetchSingleBatch = async (cat: 'TIU' | 'TWK' | 'TKP', batchIndex: number) => {
+      const fetchSingleBatch = async (cat: 'TIU' | 'TWK' | 'TKP', count: number, batchIndex: number) => {
         const reqBody = {
           driveLinks,
           category: cat,
-          count: 5,
+          count,
           batchIndex,
           contextSummary,
         };
@@ -212,23 +230,26 @@ export default function App() {
           return await postRegenerateJson(reqBody);
         } catch (err: any) {
           const st = Number(err?.status ?? 0);
-          if (st === 502 || st === 503 || st === 504 || st === 429) {
+          // Retry once only on transient 502/503/504, never burn quota retrying 429
+          if (st === 502 || st === 503 || st === 504) {
             return await postRegenerateJson(reqBody);
           }
           throw err;
         }
       };
 
-      for (let round = 1; round <= 3; round++) {
+      for (let round = 0; round < batchPlan.length; round++) {
+        const pair = batchPlan[round];
+        const catLabel = pair[0].category;
         setGenerationPhase(
           triggerSourceLabel
-            ? `Menyusun soal materi baru ${round}/3...`
-            : `Menyusun paket soal ${round}/3 (${(round - 1) * 15}–${round * 15}/45)...`
+            ? `Mempelajari materi & menyusun ${catLabel} (${round + 1}/${batchPlan.length})...`
+            : `Menyusun soal ${catLabel} (${round + 1}/${batchPlan.length})...`
         );
-        const roundResults = await Promise.all(
-          categories.map((cat) => fetchSingleBatch(cat, round))
+        const pairResults = await Promise.all(
+          pair.map((job) => fetchSingleBatch(job.category, job.count, job.batchIndex))
         );
-        for (const res of roundResults) {
+        for (const res of pairResults) {
           if (Array.isArray(res?.questions)) {
             collectedQuestions.push(...res.questions);
           }
@@ -251,17 +272,23 @@ export default function App() {
         message: triggerSourceLabel
           ? `Materi "${triggerSourceLabel}" telah dipelajari! 45 soal baru (15 TIU, 15 TWK, 15 TKP) berhasil diperbarui otomatis.`
           : `Berhasil menyusun ${finalBank.length} soal baru (15 TIU, 15 TWK, 15 TKP) dari referensi Google Drive.`,
-        detail: `${fetchedSources || driveLinks.length} dari ${driveLinks.length} sumber Drive dipindai menggunakan Gemini API.`,
+        detail: `${fetchedSources || driveLinks.length} dari ${driveLinks.length} sumber Drive dipindai menggunakan OpenRouter API.`,
       });
     } catch (err) {
-      const errMsg =
+      const rawMsg =
         err instanceof Error
           ? err.message
           : 'Tidak dapat terhubung ke layanan generasi soal.';
+      const cleanDetail =
+        rawMsg.includes('429') || rawMsg.toLowerCase().includes('rate limit')
+          ? 'Batas permintaan sementara OpenRouter API (429) tercapai. Tunggu beberapa saat lalu coba klik Generate Soal lagi, atau atur OPENROUTER_MODEL di environment server.'
+          : rawMsg.includes('402') || rawMsg.toLowerCase().includes('insufficient credits')
+            ? 'Saldo kredit OpenRouter tidak mencukupi dan model gratis sedang sibuk. Atur OPENROUTER_MODEL=openrouter/free atau isi kredit di openrouter.ai.'
+            : rawMsg;
       setGenerationFeedback({
         type: 'error',
         message: 'Gagal men-generate soal baru. Bank soal cadangan Anda tetap aman dan siap digunakan.',
-        detail: errMsg,
+        detail: cleanDetail,
       });
     } finally {
       setIsGenerating(false);

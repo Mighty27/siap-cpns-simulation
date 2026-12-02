@@ -1,6 +1,6 @@
 {
   "name": "SiapCPNS",
-  "description": "Aplikasi web latihan soal CPNS SKD CAT (TIU, TWK, TKP) responsif dengan integrasi referensi materi Google Drive dan generasi soal otomatis berbasis Gemini API.",
+  "description": "Aplikasi web latihan soal CPNS SKD CAT (TIU, TWK, TKP) responsif dengan integrasi referensi materi Google Drive dan generasi soal otomatis berbasis OpenRouter API.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

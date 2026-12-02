@@ -1,4 +1,4 @@
-import { verifyDriveCpnsMaterial } from '../../server/regenerateService';
+import { formatAiServiceError, verifyDriveCpnsMaterial } from '../../server/regenerateService';
 
 interface NetlifyEvent {
   httpMethod: string;
@@ -38,8 +38,7 @@ export const handler = async (event: NetlifyEvent) => {
       body: JSON.stringify(verification),
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal memverifikasi tautan Google Drive.';
-    const statusCode = message.includes('GEMINI_API_KEY') ? 503 : 400;
+    const { statusCode, message } = formatAiServiceError(err);
     return {
       statusCode,
       headers: { 'Content-Type': 'application/json' },

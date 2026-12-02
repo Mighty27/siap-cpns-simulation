@@ -1,5 +1,3 @@
-import { GoogleGenAI, Type } from '@google/genai';
-
 export type Category = 'TIU' | 'TWK' | 'TKP';
 
 export interface DriveInputLink {
@@ -226,31 +224,31 @@ async function scrapePublicDriveSource(input: DriveInputLink): Promise<DriveSour
   };
 }
 
-const QUESTION_BATCH_SCHEMA = {
-  type: Type.ARRAY,
-  items: {
-    type: Type.OBJECT,
-    properties: {
-      topic: { type: Type.STRING, description: 'Subtopik materi CPNS sesuai kisi-kisi BKN.' },
-      question: { type: Type.STRING, description: 'Teks soal lengkap dalam bahasa Indonesia baku.' },
-      options: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            text: { type: Type.STRING },
-            score: { type: Type.INTEGER },
-            reason: { type: Type.STRING },
-          },
-          required: ['text', 'score'],
-        },
-      },
-      correctIndex: { type: Type.INTEGER },
-      explanation: { type: Type.STRING },
-    },
-    required: ['topic', 'question', 'options', 'correctIndex', 'explanation'],
-  },
-};
+const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
+
+export function extractJsonPayload(rawText: string): unknown {
+  const trimmed = rawText.trim();
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
+
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    // Try extracting the outermost JSON object or array if model added prose around JSON
+    const firstObj = candidate.indexOf('{');
+    const lastObj = candidate.lastIndexOf('}');
+    const firstArr = candidate.indexOf('[');
+    const lastArr = candidate.lastIndexOf(']');
+
+    if (firstObj !== -1 && lastObj > firstObj && (firstArr === -1 || firstObj < firstArr)) {
+      return JSON.parse(candidate.slice(firstObj, lastObj + 1));
+    }
+    if (firstArr !== -1 && lastArr > firstArr) {
+      return JSON.parse(candidate.slice(firstArr, lastArr + 1));
+    }
+    throw new Error('Respons AI tidak mengandung format JSON yang valid.');
+  }
+}
 
 function buildCategoryPrompt(
   category: Category,
@@ -284,7 +282,9 @@ Aturan ketat:
 1. Setiap soal memiliki TEPAT 5 opsi jawaban (indeks 0..4).
 2. Tepat 1 opsi benar bernilai score = 5 dan 4 opsi lain bernilai score = 0.
 3. correctIndex harus sama dengan indeks opsi yang bernilai 5.
-4. Sertakan explanation ringkas namun jelas langkah perhitungannya.`;
+4. Sertakan explanation ringkas namun jelas langkah perhitungannya.
+5. Keluarkan HANYA JSON object valid tanpa teks tambahan dengan format persis:
+{"questions":[{"topic":"...","question":"...","options":[{"text":"...","score":5},{"text":"...","score":0},{"text":"...","score":0},{"text":"...","score":0},{"text":"...","score":0}],"correctIndex":0,"explanation":"..."}]}`;
   }
 
   if (category === 'TWK') {
@@ -296,28 +296,40 @@ Aturan ketat:
 2. Setiap soal memiliki TEPAT 5 opsi jawaban (indeks 0..4).
 3. Tepat 1 opsi benar bernilai score = 5 dan 4 opsi lain bernilai score = 0.
 4. correctIndex harus sama dengan indeks opsi yang bernilai 5.
-5. Sertakan explanation ringkas mengacu pada pasal UUD 1945, sila Pancasila, atau kaidah EYD V.`;
+5. Sertakan explanation ringkas mengacu pada pasal UUD 1945, sila Pancasila, atau kaidah EYD V.
+6. Keluarkan HANYA JSON object valid tanpa teks tambahan dengan format persis:
+{"questions":[{"topic":"...","question":"...","options":[{"text":"...","score":5},{"text":"...","score":0},{"text":"...","score":0},{"text":"...","score":0},{"text":"...","score":0}],"correctIndex":0,"explanation":"..."}]}`;
   }
 
   return `${sharedContext}
 Buatlah TEPAT ${count} soal baru Tes Karakteristik Pribadi (TKP) CPNS SKD standar CAT BKN berdasarkan materi Drive di atas (Paket #${batchIndex}).
 ${count < 15 ? tkpFocusByBatch[focusIdx] : 'Cakup Pelayanan Publik, Jejaring Kerja, Sosial Budaya, TIK, Profesionalisme, dan Anti Radikalisme.'}
 Aturan ketat:
-1. Soal berupa skenario situasi kerja ASN realistis dan ringkas.
+1. Soal berupa skenario situasi kerja ASN realistis dan padat.
 2. Setiap soal memiliki TEPAT 5 opsi jawaban dengan rentang skor UNIK 5, 4, 3, 2, dan 1 (tidak boleh ada 0 atau skor kembar).
-3. WAJIB isi properti "reason" singkat (1 kalimat) pada setiap opsi A–E sesuai skornya.
+3. WAJIB isi properti "reason" ringkas (maksimal 12 kata) pada setiap opsi A–E sesuai skornya.
 4. correctIndex harus menunjuk ke indeks opsi yang memiliki score = 5.
-5. Sertakan explanation singkat 1 kalimat prinsip perilaku ASN terbaik.`;
+5. Sertakan explanation singkat 1 kalimat prinsip perilaku ASN terbaik.
+6. Keluarkan HANYA JSON object valid tanpa teks tambahan dengan format persis:
+{"questions":[{"topic":"...","question":"...","options":[{"text":"...","score":5,"reason":"..."},{"text":"...","score":4,"reason":"..."},{"text":"...","score":3,"reason":"..."},{"text":"...","score":2,"reason":"..."},{"text":"...","score":1,"reason":"..."}],"correctIndex":0,"explanation":"..."}]}`;
 }
 
 function normalizeBatchQuestions(
-  rawList: unknown,
+  rawPayload: unknown,
   category: Category,
   expectedCount = 15,
   batchIndex = 1
 ): GeneratedQuestion[] {
+  const rawList = Array.isArray(rawPayload)
+    ? rawPayload
+    : rawPayload && typeof rawPayload === 'object' && Array.isArray((rawPayload as any).questions)
+      ? (rawPayload as any).questions
+      : rawPayload && typeof rawPayload === 'object' && Array.isArray((rawPayload as any).items)
+        ? (rawPayload as any).items
+        : null;
+
   if (!Array.isArray(rawList)) {
-    throw new Error(`Respons Gemini untuk kategori ${category} bukan array JSON.`);
+    throw new Error(`Respons OpenRouter untuk kategori ${category} tidak berisi daftar soal JSON.`);
   }
 
   const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
@@ -372,45 +384,154 @@ function normalizeBatchQuestions(
   });
 }
 
-function getCandidateModels(): string[] {
-  const envModel = process.env.GEMINI_MODEL?.trim();
-  const defaults = ['gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-4-hydrogen'];
+export function getCandidateModels(): string[] {
+  const envModel = process.env.OPENROUTER_MODEL?.trim();
+  const defaults = [
+    'google/gemini-2.5-flash-lite',
+    'openai/gpt-4o-mini',
+    'openrouter/free',
+  ];
   const list = envModel ? [envModel, ...defaults] : defaults;
   return [...new Set(list)];
 }
 
+export function formatAiServiceError(err: unknown): { statusCode: number; message: string } {
+  const statusFromErr = Number((err as { statusCode?: number })?.statusCode ?? 0);
+  const raw = err instanceof Error ? err.message : String(err);
+
+  if (
+    raw.includes('OPENROUTER_API_KEY') ||
+    statusFromErr === 401 ||
+    raw.includes('No auth credentials') ||
+    raw.includes('User not found')
+  ) {
+    return {
+      statusCode: 503,
+      message:
+        'OPENROUTER_API_KEY belum terpasang atau tidak valid di server. Tambahkan API key dari openrouter.ai/keys ke Environment Variables.',
+    };
+  }
+  if (statusFromErr === 402 || raw.includes('insufficient credits') || raw.includes('Payment Required')) {
+    return {
+      statusCode: 402,
+      message:
+        'Saldo kredit OpenRouter tidak mencukupi dan model gratis sedang sibuk. Atur OPENROUTER_MODEL=openrouter/free atau isi kredit di openrouter.ai.',
+    };
+  }
+  if (statusFromErr === 429 || raw.includes('429') || raw.includes('rate limit') || raw.includes('Rate limit')) {
+    return {
+      statusCode: 429,
+      message:
+        'Batas permintaan sementara OpenRouter API (429) tercapai. Tunggu beberapa saat lalu coba klik Generate Soal lagi.',
+    };
+  }
+  if (
+    statusFromErr === 502 ||
+    statusFromErr === 503 ||
+    statusFromErr === 504 ||
+    raw.includes('TimeoutError') ||
+    raw.includes('aborted')
+  ) {
+    return {
+      statusCode: 503,
+      message:
+        'Server OpenRouter API sedang sibuk sementara. Silakan klik Generate Soal kembali beberapa saat lagi.',
+    };
+  }
+  return {
+    statusCode: statusFromErr >= 400 && statusFromErr < 500 ? statusFromErr : 400,
+    message: raw.length > 260 ? `${raw.slice(0, 260)}...` : raw,
+  };
+}
+
 function isModelFallbackError(err: unknown): { shouldRetry: boolean; delayMs: number } {
+  const statusCode = Number((err as { statusCode?: number })?.statusCode ?? 0);
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes('404') || msg.includes('NOT_FOUND')) {
+  if (statusCode === 402 || statusCode === 404 || msg.includes('No endpoints found')) {
     return { shouldRetry: true, delayMs: 0 };
   }
   if (
-    msg.includes('503') ||
-    msg.includes('UNAVAILABLE') ||
-    msg.includes('429') ||
-    msg.includes('RESOURCE_EXHAUSTED') ||
-    msg.includes('DEADLINE_EXCEEDED')
+    statusCode === 429 ||
+    statusCode === 502 ||
+    statusCode === 503 ||
+    statusCode === 504 ||
+    msg.includes('TimeoutError') ||
+    msg.includes('aborted')
   ) {
     return { shouldRetry: true, delayMs: 250 };
   }
   return { shouldRetry: false, delayMs: 0 };
 }
 
-function createGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+function getOpenRouterApiKey(): string {
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY belum tersedia di environment server. Tambahkan secret GEMINI_API_KEY untuk men-generate soal baru.'
+      'OPENROUTER_API_KEY belum tersedia di environment server. Tambahkan secret OPENROUTER_API_KEY dari openrouter.ai/keys.'
     );
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
+  return apiKey;
+}
+
+async function callOpenRouterChat(params: {
+  apiKey: string;
+  model: string;
+  systemInstruction: string;
+  userPrompt: string;
+  useJsonFormat?: boolean;
+}): Promise<string> {
+  const referer = process.env.URL || process.env.APP_URL || 'https://siapcpns.netlify.app';
+  const body: Record<string, unknown> = {
+    model: params.model,
+    messages: [
+      { role: 'system', content: params.systemInstruction },
+      { role: 'user', content: params.userPrompt },
+    ],
+    temperature: 0.4,
+  };
+
+  if (params.useJsonFormat) {
+    body.response_format = { type: 'json_object' };
+  }
+
+  const res = await fetch(OPENROUTER_API_URL, {
+    method: 'POST',
+    signal: AbortSignal.timeout(8500),
+    headers: {
+      Authorization: `Bearer ${params.apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': referer,
+      'X-Title': 'SiapCPNS',
     },
+    body: JSON.stringify(body),
   });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    // Some OpenRouter models return 400 when response_format is unsupported; retry same model once without it
+    if (res.status === 400 && params.useJsonFormat && /response_format|json_object/i.test(errText)) {
+      return callOpenRouterChat({ ...params, useJsonFormat: false });
+    }
+    const err = new Error(errText || `OpenRouter API error (${res.status})`) as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = res.status;
+    throw err;
+  }
+
+  const data = (await res.json()) as any;
+  if (data?.error) {
+    const err = new Error(data.error.message || 'OpenRouter API error') as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = Number(data.error.code) || 502;
+    throw err;
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new Error('OpenRouter mengembalikan respons kosong.');
+  }
+  return content;
 }
 
 export async function digestDriveSources(driveLinks: DriveInputLink[]): Promise<{
@@ -434,7 +555,7 @@ export async function digestDriveSources(driveLinks: DriveInputLink[]): Promise<
 }
 
 async function generateCategoryWithFallback(
-  ai: GoogleGenAI,
+  apiKey: string,
   category: Category,
   contextSummary: string,
   count: number,
@@ -446,19 +567,16 @@ async function generateCategoryWithFallback(
   for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
     const targetModel = modelsToTry[attempt];
     try {
-      const response = await ai.models.generateContent({
+      const rawText = await callOpenRouterChat({
+        apiKey,
         model: targetModel,
-        contents: buildCategoryPrompt(category, contextSummary, count, batchIndex),
-        config: {
-          systemInstruction:
-            'Anda penyusun soal CAT BKN CPNS SKD profesional. Keluarkan JSON valid yang akurat, padat, dan bebas ambiguitas.',
-          responseMimeType: 'application/json',
-          responseSchema: QUESTION_BATCH_SCHEMA,
-        },
+        systemInstruction:
+          'Anda penyusun soal CAT BKN CPNS SKD profesional. Keluarkan HANYA JSON valid sesuai skema yang diminta.',
+        userPrompt: buildCategoryPrompt(category, contextSummary, count, batchIndex),
+        useJsonFormat: true,
       });
 
-      const rawText = (response.text ?? '[]').trim();
-      const parsed = JSON.parse(rawText);
+      const parsed = extractJsonPayload(rawText);
       return {
         modelUsed: targetModel,
         items: normalizeBatchQuestions(parsed, category, count, batchIndex),
@@ -490,7 +608,7 @@ export async function regenerateQuestionBatch(params: {
   generatedAt: string;
   model: string;
 }> {
-  const ai = createGeminiClient();
+  const apiKey = getOpenRouterApiKey();
   const safeCount = Math.max(1, Math.min(15, Number(params.count) || 5));
   const safeBatch = Math.max(1, Math.min(5, Number(params.batchIndex) || 1));
 
@@ -503,7 +621,7 @@ export async function regenerateQuestionBatch(params: {
     sources = digested.sources;
   }
 
-  const batch = await generateCategoryWithFallback(ai, params.category, contextSummary, safeCount, safeBatch);
+  const batch = await generateCategoryWithFallback(apiKey, params.category, contextSummary, safeCount, safeBatch);
   return {
     questions: batch.items,
     sources,
@@ -515,12 +633,12 @@ export async function regenerateQuestionBatch(params: {
 export async function regenerateQuestionsFromDrive(
   driveLinks: DriveInputLink[]
 ): Promise<RegenerateResult> {
-  const ai = createGeminiClient();
+  const apiKey = getOpenRouterApiKey();
   const { sources, contextSummary } = await digestDriveSources(driveLinks);
   const categories: Category[] = ['TIU', 'TWK', 'TKP'];
 
   const batches = await Promise.all(
-    categories.map((cat) => generateCategoryWithFallback(ai, cat, contextSummary, 15, 1))
+    categories.map((cat) => generateCategoryWithFallback(apiKey, cat, contextSummary, 15, 1))
   );
   const questions = [...batches[0].items, ...batches[1].items, ...batches[2].items];
   const model = batches[0]?.modelUsed || getCandidateModels()[0];
@@ -562,34 +680,6 @@ export interface DriveVerificationResult {
   source: DriveSourceDigest;
 }
 
-const VERIFY_DRIVE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    isCpnsMaterial: {
-      type: Type.BOOLEAN,
-      description: 'True hanya jika isi nyata folder/file Google Drive berisi materi belajar atau latihan soal CPNS/SKD (TIU, TWK, TKP).',
-    },
-    confidence: {
-      type: Type.INTEGER,
-      description: 'Tingkat keyakinan 0 sampai 100.',
-    },
-    detectedTopics: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-      description: 'Daftar 1 sampai 6 topik CPNS yang terdeteksi.',
-    },
-    suggestedLabel: {
-      type: Type.STRING,
-      description: 'Judul singkat deskriptif untuk materi tersebut dalam bahasa Indonesia.',
-    },
-    reason: {
-      type: Type.STRING,
-      description: 'Penjelasan singkat mengapa tautan diterima atau ditolak.',
-    },
-  },
-  required: ['isCpnsMaterial', 'confidence', 'detectedTopics', 'suggestedLabel', 'reason'],
-};
-
 export async function verifyDriveCpnsMaterial(input: DriveInputLink): Promise<DriveVerificationResult> {
   const parsed = parseSafeDriveUrl(input.url);
   if (!parsed.valid || !parsed.safeUrl) {
@@ -624,19 +714,7 @@ export async function verifyDriveCpnsMaterial(input: DriveInputLink): Promise<Dr
     };
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY belum tersedia di server untuk memverifikasi isi materi Google Drive.');
-  }
-
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  const apiKey = getOpenRouterApiKey();
 
   const prompt = `Analisis hasil pemindaian nyata dari tautan Google Drive berikut untuk menentukan apakah benar-benar berisi materi belajar, modul, rangkuman, atau bank soal CPNS / SKD (TIU, TWK, TKP, ASN, Pancasila, UUD 1945, Bela Negara, Silogisme, Deret Angka, Aritmatika, Pelayanan Publik, dsb.):
 
@@ -648,7 +726,9 @@ Cuplikan Isi / Judul: ${source.excerpt}
 Aturan Penilaian Ketat:
 1. Evaluasi berdasarkan NAMA FILE dan CUPLIKAN ISI NYATA di atas (jangan percaya label input pengguna jika isi Drive tidak relevan).
 2. Jika isi Drive adalah materi umum non-CPNS (mis. resep masakan, foto pribadi, musik, game, iklan, dokumen acak yang tidak berkaitan dengan tes CPNS/SKD/ASN), wajib set isCpnsMaterial = false.
-3. Jika isCpnsMaterial = true, isi detectedTopics dengan 1–6 topik CPNS spesifik yang terlihat dari materi tersebut (contoh: ["TIU", "Aritmatika", "Silogisme"]).`;
+3. Jika isCpnsMaterial = true, isi detectedTopics dengan 1–6 topik CPNS spesifik yang terlihat dari materi tersebut (contoh: ["TIU", "Aritmatika", "Silogisme"]).
+4. Keluarkan HANYA JSON object valid dengan format persis:
+{"isCpnsMaterial":true,"confidence":90,"detectedTopics":["TIU"],"suggestedLabel":"Judul Materi","reason":"Penjelasan singkat"}`;
 
   const modelsToTry = getCandidateModels();
   let parsedVerdict: any = null;
@@ -656,17 +736,15 @@ Aturan Penilaian Ketat:
 
   for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
     try {
-      const response = await ai.models.generateContent({
+      const rawText = await callOpenRouterChat({
+        apiKey,
         model: modelsToTry[attempt],
-        contents: prompt,
-        config: {
-          systemInstruction:
-            'Anda adalah kurator materi CPNS BKN yang ketat. Keluarkan JSON valid untuk memverifikasi relevansi dokumen Google Drive terhadap SKD CPNS.',
-          responseMimeType: 'application/json',
-          responseSchema: VERIFY_DRIVE_SCHEMA,
-        },
+        systemInstruction:
+          'Anda adalah kurator materi CPNS BKN yang ketat. Keluarkan HANYA JSON valid untuk memverifikasi relevansi dokumen Google Drive terhadap SKD CPNS.',
+        userPrompt: prompt,
+        useJsonFormat: true,
       });
-      parsedVerdict = JSON.parse((response.text ?? '{}').trim());
+      parsedVerdict = extractJsonPayload(rawText);
       break;
     } catch (err) {
       lastErr = err;

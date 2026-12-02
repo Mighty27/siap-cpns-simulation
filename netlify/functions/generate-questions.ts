@@ -1,4 +1,4 @@
-import { handleRegeneratePayload } from '../../server/regenerateService';
+import { formatAiServiceError, handleRegeneratePayload } from '../../server/regenerateService';
 
 interface NetlifyEvent {
   httpMethod: string;
@@ -36,8 +36,7 @@ export const handler = async (event: NetlifyEvent) => {
       body: JSON.stringify(result),
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal memproses permintaan Gemini API.';
-    const statusCode = message.includes('GEMINI_API_KEY') ? 503 : 400;
+    const { statusCode, message } = formatAiServiceError(err);
     return {
       statusCode,
       headers: { 'Content-Type': 'application/json' },
