@@ -96,6 +96,14 @@ export function gradeAnswer(question: SessionQuestion, selectedOptionIdx: number
   };
 }
 
+export function canLockDraftAnswer(
+  draftOptionIdx: number | null,
+  status: UserAnswer['status']
+): boolean {
+  if (status === 'correct' || status === 'wrong') return false;
+  return draftOptionIdx !== null && draftOptionIdx >= 0 && draftOptionIdx < 5;
+}
+
 export function countPendingQuestions(answers: UserAnswer[]): {
   unansweredCount: number;
   skippedCount: number;

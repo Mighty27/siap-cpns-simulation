@@ -6,11 +6,13 @@ import {
   ChevronRight,
   Clock,
   Flag,
+  Lock,
   SkipForward,
   X,
 } from 'lucide-react';
 import { QuizMode, SessionQuestion, UserAnswer } from '../types/cpns';
 import {
+  canLockDraftAnswer,
   countPendingQuestions,
   findNextSkippedIndex,
   formatSecondsClock,
@@ -42,6 +44,9 @@ export function QuizView({
       status: 'unanswered',
       earnedScore: 0,
     }))
+  );
+  const [draftSelections, setDraftSelections] = useState<Array<number | null>>(() =>
+    questions.map(() => null)
   );
   const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -80,10 +85,17 @@ export function QuizView({
   }
 
   const isAnswered = currentAns.status === 'correct' || currentAns.status === 'wrong';
+  const currentDraftIdx = draftSelections[currentIndex] ?? null;
+  const canLock = canLockDraftAnswer(currentDraftIdx, currentAns.status);
 
   const handleSelectOption = (optIdx: number) => {
     if (isAnswered) return;
-    const graded = gradeAnswer(currentQ, optIdx);
+    setDraftSelections((prev) => prev.map((val, idx) => (idx === currentIndex ? optIdx : val)));
+  };
+
+  const handleConfirmAnswer = () => {
+    if (!canLock || currentDraftIdx === null) return;
+    const graded = gradeAnswer(currentQ, currentDraftIdx);
     setAnswers((prev) => prev.map((a, idx) => (idx === currentIndex ? graded : a)));
   };
 
@@ -191,7 +203,9 @@ export function QuizView({
             {/* Options A-E */}
             <div className="mt-6 flex flex-col gap-2.5" role="radiogroup" aria-label="Pilihan jawaban">
               {currentQ.options.map((opt, oIdx) => {
-                const isSelected = currentAns.selectedOptionIdx === oIdx;
+                const isSelected = isAnswered
+                  ? currentAns.selectedOptionIdx === oIdx
+                  : currentDraftIdx === oIdx;
                 const isOptimalOption =
                   currentQ.category === 'TKP'
                     ? opt.score === 5
@@ -212,7 +226,7 @@ export function QuizView({
                   }
                 } else if (isSelected) {
                   cardStyle =
-                    'border-[#1d5b4c] bg-[#eef5f2] dark:border-[#45c4a3] dark:bg-[#182924]';
+                    'border-[#1d5b4c] bg-[#eef5f2] ring-1 ring-[#1d5b4c] dark:border-[#45c4a3] dark:bg-[#182924] dark:ring-[#45c4a3]';
                 }
 
                 return (
@@ -237,6 +251,11 @@ export function QuizView({
                       {OPTION_LETTERS[oIdx]}
                     </span>
                     <span className="flex-1 text-sm leading-relaxed">{opt.text}</span>
+                    {!isAnswered && isSelected && (
+                      <span className="ml-2 shrink-0 self-center text-[11px] font-semibold text-[#1d5b4c] dark:text-[#45c4a3]">
+                        Dipilih
+                      </span>
+                    )}
                     {isAnswered && currentQ.category === 'TKP' && (
                       <span className="ml-2 shrink-0 font-mono text-xs font-semibold tabular-nums opacity-85">
                         +{opt.score}
@@ -246,6 +265,34 @@ export function QuizView({
                 );
               })}
             </div>
+
+            {/* Konfirmasi Kunci Jawaban User */}
+            {!isAnswered && (
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#e2dfd7] bg-[#f6f4ef] px-4 py-3.5 dark:border-[#2a3832] dark:bg-[#121816]">
+                <p className="text-xs leading-relaxed text-[#4a5550] dark:text-[#a8b5af]">
+                  {currentDraftIdx !== null ? (
+                    <>
+                      Pilihan sementara:{' '}
+                      <strong className="font-semibold text-[#18221e] dark:text-[#edf2ef]">
+                        Opsi {OPTION_LETTERS[currentDraftIdx]}
+                      </strong>{' '}
+                      (belum dikunci). Pastikan pilihan Anda sudah tepat sebelum mengunci.
+                    </>
+                  ) : (
+                    'Pilih salah satu opsi A–E di atas, lalu tekan Kunci Jawaban untuk mengonfirmasi.'
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleConfirmAnswer}
+                  disabled={!canLock}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#1d5b4c] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#16473b] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer dark:bg-[#237562] dark:hover:bg-[#1d5b4c]"
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Kunci Jawaban</span>
+                </button>
+              </div>
+            )}
 
             {/* Kunci Jawaban & Pembahasan Lengkap */}
             {isAnswered && (

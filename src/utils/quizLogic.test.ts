@@ -141,10 +141,19 @@ test('default Drive references include contributor attribution and Indonesian fo
   }
 });
 
-import { resolveInitialScreen } from './quizLogic';
+import { canLockDraftAnswer, resolveInitialScreen } from './quizLogic';
 
 test('resolveInitialScreen defaults to auth login screen unless autostart=1 is present', () => {
   assert.equal(resolveInitialScreen(''), 'auth');
   assert.equal(resolveInitialScreen('?tab=register'), 'auth');
   assert.equal(resolveInitialScreen('?autostart=1'), 'home');
+});
+
+test('canLockDraftAnswer requires a selected draft option and blocks already locked answers', () => {
+  assert.equal(canLockDraftAnswer(null, 'unanswered'), false);
+  assert.equal(canLockDraftAnswer(null, 'skipped'), false);
+  assert.equal(canLockDraftAnswer(2, 'unanswered'), true);
+  assert.equal(canLockDraftAnswer(0, 'skipped'), true);
+  assert.equal(canLockDraftAnswer(2, 'correct'), false);
+  assert.equal(canLockDraftAnswer(2, 'wrong'), false);
 });
