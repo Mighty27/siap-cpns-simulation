@@ -1,0 +1,148 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Primitive Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriveReference(data) {
+      return data.keys().hasAll([
+          'id', 'label', 'url', 'contributorUid', 'contributorName',
+          'detectedTopics', 'verificationNote', 'status', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'label', 'url', 'contributorUid', 'contributorName',
+          'detectedTopics', 'verificationNote', 'status', 'isPublic', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.label is string && data.label.size() >= 3 && data.label.size() <= 120
+        && data.url is string && data.url.size() >= 24 && data.url.size() <= 500
+        && data.url.matches('^https://(drive|docs)\\.google\\.com/.+$')
+        && isValidId(data.contributorUid)
+        && data.contributorUid == request.auth.uid
+        && data.contributorName is string && data.contributorName.size() >= 2 && data.contributorName.size() <= 80
+        && data.detectedTopics is list && data.detectedTopics.size() >= 1 && data.detectedTopics.size() <= 6
+        && data.detectedTopics[0] is string && data.detectedTopics[0].size() >= 1 && data.detectedTopics[0].size() <= 60
+        && data.verificationNote is string && data.verificationNote.size() >= 5 && data.verificationNote.size() <= 300
+        && data.status is string && data.status == 'verified'
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOptionalPercent(data, fieldName) {
+      return !(fieldName in data) || data[fieldName] == null
+        || (data[fieldName] is number && data[fieldName] >= 0 && data[fieldName] <= 100);
+    }
+
+    function isValidScoreHistoryEntry(data, userId) {
+      return data.keys().hasAll(['id', 'uid', 'dateIso', 'label', 'mode', 'totalScore', 'maxScore', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'uid', 'dateIso', 'label', 'mode',
+          'tiuPercent', 'twkPercent', 'tkpPercent',
+          'totalScore', 'maxScore', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.dateIso is string && data.dateIso.size() >= 10 && data.dateIso.size() <= 40
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 40
+        && data.mode is string && (data.mode == 'TIU' || data.mode == 'TWK' || data.mode == 'TKP' || data.mode == 'SKD')
+        && isValidOptionalPercent(data, 'tiuPercent')
+        && isValidOptionalPercent(data, 'twkPercent')
+        && isValidOptionalPercent(data, 'tkpPercent')
+        && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 1000
+        && data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      match /scoreHistory/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isVerifiedUser()
+          && isValidId(entryId)
+          && isValidScoreHistoryEntry(incoming(), userId)
+          && incoming().id == entryId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isVerifiedUser() && isValidId(entryId);
+      }
+    }
+
+    match /driveReferences/{refId} {
+      allow get: if isValidId(refId)
+        && existing().isPublic == true
+        && existing().status == 'verified';
+      allow list: if existing().isPublic == true
+        && existing().status == 'verified';
+      allow create: if isVerifiedUser()
+        && isValidId(refId)
+        && isValidDriveReference(incoming())
+        && incoming().id == refId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(refId)
+        && existing().contributorUid == request.auth.uid;
+    }
+  }
+}

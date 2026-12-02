@@ -1,0 +1,171 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna terdaftar (termasuk PII email yang terisolasi hanya untuk pemilik akun).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "DriveReference": {
+      "title": "DriveReference",
+      "description": "Tautan Google Drive terverifikasi berisi materi CPNS beserta nama kontributor dan tanggal pencantuman.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "url": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 500,
+          "pattern": "^https://(drive|docs)\\.google\\.com/.+$"
+        },
+        "contributorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contributorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "detectedTopics": {
+          "type": "array",
+          "description": "Daftar topik CPNS terdeteksi (maksimal 6 topik)."
+        },
+        "verificationNote": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["verified"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "url",
+        "contributorUid",
+        "contributorName",
+        "detectedTopics",
+        "verificationNote",
+        "status",
+        "isPublic",
+        "createdAt"
+      ]
+    },
+    "ScoreHistoryEntry": {
+      "title": "ScoreHistoryEntry",
+      "description": "Riwayat skor sesi latihan atau Try Out SKD milik pengguna.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["TIU", "TWK", "TKP", "SKD"]
+        },
+        "tiuPercent": {
+          "type": "number"
+        },
+        "twkPercent": {
+          "type": "number"
+        },
+        "tkpPercent": {
+          "type": "number"
+        },
+        "totalScore": {
+          "type": "number"
+        },
+        "maxScore": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "dateIso", "label", "mode", "totalScore", "maxScore", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Dokumen profil pengguna privat (PII terisolasi hanya untuk pemilik akun)."
+    },
+    "/driveReferences/{refId}": {
+      "schema": { "$ref": "#/entities/DriveReference" },
+      "description": "Koleksi referensi materi Google Drive CPNS terverifikasi beserta pemberi referensi dan tanggal."
+    },
+    "/users/{userId}/scoreHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/ScoreHistoryEntry" },
+      "description": "Subkoleksi riwayat perkembangan skor latihan milik masing-masing pengguna."
+    }
+  }
+}

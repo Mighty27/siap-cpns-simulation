@@ -1,0 +1,19 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[[redirects]]
+  from = "/api/regenerate"
+  to = "/.netlify/functions/generate-questions"
+  status = 200
+
+[[redirects]]
+  from = "/api/verify-drive"
+  to = "/.netlify/functions/verify-drive"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
