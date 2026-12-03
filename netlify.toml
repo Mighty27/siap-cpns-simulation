@@ -3,6 +3,9 @@
   publish = "dist"
   functions = "netlify/functions"
 
+[build.environment]
+  SECRETS_SCAN_OMIT_KEYS = "OPENROUTER_MODEL"
+
 [[redirects]]
   from = "/api/regenerate"
   to = "/.netlify/functions/generate-questions"

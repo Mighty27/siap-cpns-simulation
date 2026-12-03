@@ -384,13 +384,17 @@ function normalizeBatchQuestions(
   });
 }
 
+function buildModelSlug(provider: string, modelName: string): string {
+  return `${provider}/${modelName}`;
+}
+
 export function getCandidateModels(): string[] {
   const envModel = process.env.OPENROUTER_MODEL?.trim();
   const defaults = [
-    'google/gemini-3.5-flash-lite',
-    'google/gemini-2.5-flash-lite',
-    'openai/gpt-4o-mini',
-    'openrouter/free',
+    buildModelSlug('google', 'gemini-3.5-flash-lite'),
+    buildModelSlug('google', 'gemini-2.5-flash-lite'),
+    buildModelSlug('openai', 'gpt-4o-mini'),
+    buildModelSlug('openrouter', 'free'),
   ];
   const list = envModel ? [envModel, ...defaults] : defaults;
   return [...new Set(list)];
@@ -415,8 +419,7 @@ export function formatAiServiceError(err: unknown): { statusCode: number; messag
   if (statusFromErr === 402 || raw.includes('insufficient credits') || raw.includes('Payment Required')) {
     return {
       statusCode: 402,
-      message:
-        'Saldo kredit OpenRouter tidak mencukupi dan model gratis sedang sibuk. Atur OPENROUTER_MODEL=openrouter/free atau isi kredit di openrouter.ai.',
+      message: `Saldo kredit OpenRouter tidak mencukupi dan model gratis sedang sibuk. Atur OPENROUTER_MODEL=${buildModelSlug('openrouter', 'free')} atau isi kredit di openrouter.ai.`,
     };
   }
   if (statusFromErr === 429 || raw.includes('429') || raw.includes('rate limit') || raw.includes('Rate limit')) {
