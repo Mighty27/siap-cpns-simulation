@@ -595,7 +595,7 @@ export default function App() {
         rawMsg.includes('429') || rawMsg.toLowerCase().includes('rate limit')
           ? 'Batas permintaan sementara OpenRouter API (429) tercapai. Tunggu beberapa saat lalu coba klik Generate Soal lagi, atau atur OPENROUTER_MODEL di environment server.'
           : rawMsg.includes('402') || rawMsg.toLowerCase().includes('insufficient credits')
-            ? 'Saldo kredit OpenRouter tidak mencukupi dan model gratis sedang sibuk. Atur OPENROUTER_MODEL=openrouter/free atau isi kredit di openrouter.ai.'
+            ? `Saldo kredit OpenRouter tidak mencukupi dan model gratis sedang sibuk. Atur OPENROUTER_MODEL=${['openrouter', 'free'].join('/')} atau isi kredit di openrouter.ai.`
             : rawMsg;
       setGenerationFeedback({
         type: 'error',

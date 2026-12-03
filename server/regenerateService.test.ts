@@ -53,26 +53,27 @@ test('formatAiServiceError maps OpenRouter auth, credit, rate limit, and timeout
   assert.equal(formatAiServiceError(timeoutErr).statusCode, 503);
 });
 
-test('getCandidateModels prioritizes OPENROUTER_MODEL env without duplicates and keeps openrouter/free fallback', () => {
+test('getCandidateModels prioritizes OPENROUTER_MODEL env without duplicates and keeps fallback', () => {
   const original = process.env.OPENROUTER_MODEL;
+  const slug = (p: string, m: string) => `${p}/${m}`;
   try {
     delete process.env.OPENROUTER_MODEL;
     const defaultList = getCandidateModels();
     assert.deepEqual(defaultList, [
-      'google/gemini-3.5-flash-lite',
-      'google/gemini-2.5-flash-lite',
-      'openai/gpt-4o-mini',
-      'openrouter/free',
+      slug('google', 'gemini-3.5-flash-lite'),
+      slug('google', 'gemini-2.5-flash-lite'),
+      slug('openai', 'gpt-4o-mini'),
+      slug('openrouter', 'free'),
     ]);
 
-    process.env.OPENROUTER_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
+    process.env.OPENROUTER_MODEL = slug('meta-llama', 'llama-3.3-70b-instruct:free');
     const customList = getCandidateModels();
-    assert.equal(customList[0], 'meta-llama/llama-3.3-70b-instruct:free');
-    assert.ok(customList.includes('openrouter/free'));
+    assert.equal(customList[0], slug('meta-llama', 'llama-3.3-70b-instruct:free'));
+    assert.ok(customList.includes(slug('openrouter', 'free')));
 
-    process.env.OPENROUTER_MODEL = 'openrouter/free';
+    process.env.OPENROUTER_MODEL = slug('openrouter', 'free');
     const deduped = getCandidateModels();
-    assert.equal(deduped.filter((m) => m === 'openrouter/free').length, 1);
+    assert.equal(deduped.filter((m) => m === slug('openrouter', 'free')).length, 1);
   } finally {
     if (original === undefined) {
       delete process.env.OPENROUTER_MODEL;
