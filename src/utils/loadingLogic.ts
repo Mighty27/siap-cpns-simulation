@@ -1,6 +1,7 @@
 export type TransitionKind =
   | 'enter-home'
   | 'open-auth'
+  | 'open-references'
   | 'start-quiz'
   | 'finish-quiz'
   | 'retry-quiz';
@@ -66,6 +67,12 @@ export function getTransitionMeta(kind: TransitionKind, detail?: string): Transi
         kind,
         title: 'Membuka Halaman Akun',
         subtitle: detail || 'Menyiapkan layanan autentikasi akun...',
+      };
+    case 'open-references':
+      return {
+        kind,
+        title: 'Membuka Referensi Google Drive',
+        subtitle: detail || 'Memuat modul materi CPNS dan daftar kontributor terverifikasi...',
       };
     case 'start-quiz':
       return {

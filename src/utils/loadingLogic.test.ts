@@ -39,4 +39,7 @@ test('getTransitionMeta returns descriptive Indonesian titles for every transiti
 
   const enterHome = getTransitionMeta('enter-home');
   assert.match(enterHome.title, /Beranda/);
+
+  const openRefs = getTransitionMeta('open-references');
+  assert.match(openRefs.title, /Referensi Google Drive/);
 });

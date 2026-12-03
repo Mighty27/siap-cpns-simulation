@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import defaultQuestionsRaw from './data/questions.json';
 import { AuthView } from './components/AuthView';
+import { BurgerMenu } from './components/BurgerMenu';
+import { FriendsSection } from './components/FriendsSection';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import {
@@ -11,6 +13,7 @@ import {
 } from './components/LoadingIndicator';
 import { QuestionBankModal } from './components/QuestionBankModal';
 import { QuizView } from './components/QuizView';
+import { ReferencesView } from './components/ReferencesView';
 import { ResultsView } from './components/ResultsView';
 import { auth } from './firebase';
 import {
@@ -46,6 +49,11 @@ import {
   buildLearnerStatsSummary,
   deriveFriendCode,
 } from './utils/friendLogic';
+import {
+  computeLiveDrawerTranslatePx,
+  evaluateRightSidebarSwipe,
+  isMobileOrTabletViewport,
+} from './utils/gestureLogic';
 import {
   computeGenerationProgress,
   GenerationProgressState,
@@ -95,10 +103,13 @@ export default function App() {
     loadScoreHistory()
   );
 
-  const [activeScreen, setActiveScreen] = useState<'home' | 'quiz' | 'results' | 'auth'>(() =>
+  const [activeScreen, setActiveScreen] = useState<'home' | 'references' | 'quiz' | 'results' | 'auth'>(() =>
     resolveInitialScreen(typeof window !== 'undefined' ? window.location.search : '')
   );
   const [openedAuthFromApp, setOpenedAuthFromApp] = useState(false);
+  const [isBurgerMenuOpen, setIsBurgerMenuOpen] = useState(false);
+  const [isFriendsDrawerOpen, setIsFriendsDrawerOpen] = useState(false);
+  const [drawerDragDeltaX, setDrawerDragDeltaX] = useState<number | null>(null);
   const hasAutoEnteredRef = useRef(false);
   const [authContextNotice, setAuthContextNotice] = useState<string | null>(null);
   const [activeSession, setActiveSession] = useState<ActiveQuizSession | null>(null);
@@ -135,6 +146,133 @@ export default function App() {
       }
     };
   }, []);
+
+  // Swipe dari kanan ke kiri pada mobile/tablet untuk membuka Sidebar Pertemanan (dan geser kiri ke kanan untuk menutup)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    let startX = 0;
+    let startY = 0;
+    let isTracking = false;
+    let lockedHorizontal = false;
+    let startedInInput = false;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        isTracking = false;
+        return;
+      }
+      if (!isMobileOrTabletViewport(window.innerWidth)) {
+        isTracking = false;
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? '';
+      startedInInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (!isFriendsDrawerOpen) {
+        if (
+          isBurgerMenuOpen ||
+          startedInInput ||
+          (activeScreen !== 'home' && activeScreen !== 'references')
+        ) {
+          isTracking = false;
+          return;
+        }
+      }
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      isTracking = true;
+      lockedHorizontal = false;
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!isTracking || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+
+      if (!lockedHorizontal) {
+        if (Math.abs(dy) > 16 && Math.abs(dy) >= Math.abs(dx)) {
+          isTracking = false;
+          setDrawerDragDeltaX(null);
+          return;
+        }
+        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          if (!isFriendsDrawerOpen && dx > 0) {
+            isTracking = false;
+            return;
+          }
+          if (isFriendsDrawerOpen && dx < 0) {
+            isTracking = false;
+            return;
+          }
+          lockedHorizontal = true;
+        }
+      }
+
+      if (lockedHorizontal) {
+        setDrawerDragDeltaX(dx);
+      }
+    };
+
+    const finishSwipe = (endX?: number, endY?: number) => {
+      if (!isTracking) {
+        setDrawerDragDeltaX(null);
+        return;
+      }
+      isTracking = false;
+      setDrawerDragDeltaX(null);
+
+      if (typeof endX !== 'number' || typeof endY !== 'number') return;
+      const action = evaluateRightSidebarSwipe({
+        isOpen: isFriendsDrawerOpen,
+        viewportWidth: window.innerWidth,
+        deltaX: endX - startX,
+        deltaY: endY - startY,
+        activeScreen,
+        startedInInteractiveControl: startedInInput,
+        isBlockedByOverlay: isBurgerMenuOpen,
+      });
+
+      if (action === 'open') {
+        setIsFriendsDrawerOpen(true);
+      } else if (action === 'close') {
+        setIsFriendsDrawerOpen(false);
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      const changed = e.changedTouches[0];
+      finishSwipe(changed?.clientX, changed?.clientY);
+    };
+
+    const handleTouchCancel = () => {
+      finishSwipe();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isBurgerMenuOpen) {
+          setIsBurgerMenuOpen(false);
+        } else if (isFriendsDrawerOpen) {
+          setIsFriendsDrawerOpen(false);
+        }
+      }
+    };
+
+    window.addEventListener('touchstart', handleTouchStart, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchCancel);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeScreen, isBurgerMenuOpen, isFriendsDrawerOpen]);
 
   const runWithTransition = (
     kind: TransitionKind,
@@ -747,8 +885,16 @@ export default function App() {
         activeScreen={activeScreen}
         currentUser={currentUser}
         theme={theme}
+        isBurgerMenuOpen={isBurgerMenuOpen}
+        showBurgerMenuButton={activeScreen !== 'quiz' && !(activeScreen === 'auth' && !currentUser)}
         onToggleTheme={handleToggleTheme}
+        onToggleBurgerMenu={() => {
+          setIsFriendsDrawerOpen(false);
+          setIsBurgerMenuOpen((prev) => !prev);
+        }}
         onNavigateHome={() => {
+          setIsBurgerMenuOpen(false);
+          setIsFriendsDrawerOpen(false);
           runWithTransition('enter-home', undefined, () => {
             setAuthContextNotice(null);
             setOpenedAuthFromApp(false);
@@ -756,11 +902,12 @@ export default function App() {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }, 200);
         }}
-        onOpenAuth={() => {
-          runWithTransition('open-auth', undefined, () => {
+        onNavigateReferences={() => {
+          setIsBurgerMenuOpen(false);
+          setIsFriendsDrawerOpen(false);
+          runWithTransition('open-references', undefined, () => {
             setAuthContextNotice(null);
-            setOpenedAuthFromApp(true);
-            setActiveScreen('auth');
+            setActiveScreen('references');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }, 200);
         }}
@@ -789,8 +936,50 @@ export default function App() {
 
           {activeScreen === 'home' && (
             <HomeView
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
+              currentUser={currentUser}
+              onRequireAuthForFriends={() => {
+                setIsBurgerMenuOpen(false);
+                setIsFriendsDrawerOpen(false);
+                runWithTransition(
+                  'open-auth',
+                  'Masuk terlebih dahulu untuk mengelola daftar teman dan peringkat belajar.',
+                  () => {
+                    setAuthContextNotice(
+                      'Masuk atau daftar akun SiapCPNS untuk mendapatkan Kode Teman, menambahkan teman, dan memantau Friend Ranking.'
+                    );
+                    setOpenedAuthFromApp(true);
+                    setActiveScreen('auth');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  },
+                  200
+                );
+              }}
+              questions={questions}
+              settings={settings}
+              onStartQuiz={(mode, count) => {
+                setIsBurgerMenuOpen(false);
+                handleStartQuiz(mode, count);
+              }}
+              isGenerating={isGenerating}
+              generationProgress={generationProgress}
+              generationFeedback={generationFeedback}
+              scoreHistory={scoreHistory}
+              isClearingHistory={isClearingHistory}
+              onClearHistory={handleClearHistory}
+              ownFriendCode={ownFriendCode}
+              leaderboardRows={leaderboardRows}
+              friendsCount={friends.length}
+              isLoadingFriends={isLoadingFriends}
+              removingFriendUid={removingFriendUid}
+              friendSyncError={friendSyncError}
+              onAddFriend={handleAddFriend}
+              onRemoveFriend={handleRemoveFriend}
+              onRefreshFriendsStats={handleRefreshFriendsStats}
+            />
+          )}
+
+          {activeScreen === 'references' && (
+            <ReferencesView
               currentUser={currentUser}
               onRequireAuthForDrive={() => {
                 runWithTransition(
@@ -807,35 +996,24 @@ export default function App() {
                   200
                 );
               }}
-              questions={questions}
-              settings={settings}
-              onUpdateSettings={handleUpdateSettings}
               defaultDrives={DEFAULT_DRIVE_REFERENCES}
               communityDrives={communityDrives}
               isDrivesLoading={isDrivesLoading}
               driveVerificationStage={driveVerificationStage}
               deletingDriveId={deletingDriveId}
-              onVerifyAndAddDrive={handleVerifyAndAddDrive}
-              onRemoveCommunityDrive={handleRemoveCommunityDrive}
-              onStartQuiz={(mode, count) => handleStartQuiz(mode, count)}
-              onOpenBankModal={() => setIsBankModalOpen(true)}
-              onRegenerateQuestions={handleRegenerateQuestions}
               isGenerating={isGenerating}
               generationPhase={generationPhase}
               generationProgress={generationProgress}
               generationFeedback={generationFeedback}
-              scoreHistory={scoreHistory}
-              isClearingHistory={isClearingHistory}
-              onClearHistory={handleClearHistory}
-              ownFriendCode={ownFriendCode}
-              leaderboardRows={leaderboardRows}
-              friendsCount={friends.length}
-              isLoadingFriends={isLoadingFriends}
-              removingFriendUid={removingFriendUid}
-              friendSyncError={friendSyncError}
-              onAddFriend={handleAddFriend}
-              onRemoveFriend={handleRemoveFriend}
-              onRefreshFriendsStats={handleRefreshFriendsStats}
+              onVerifyAndAddDrive={handleVerifyAndAddDrive}
+              onRemoveCommunityDrive={handleRemoveCommunityDrive}
+              onRegenerateQuestions={handleRegenerateQuestions}
+              onBackHome={() =>
+                runWithTransition('enter-home', undefined, () => {
+                  setActiveScreen('home');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }, 200)
+              }
             />
           )}
 
@@ -868,6 +1046,105 @@ export default function App() {
       {transitionState && (
         <TransitionOverlay title={transitionState.title} subtitle={transitionState.subtitle} />
       )}
+
+      <div
+        className={`fixed inset-0 z-40 flex justify-end overflow-hidden bg-black/45 backdrop-blur-xs transition-[opacity,visibility] duration-300 ${
+          isFriendsDrawerOpen || drawerDragDeltaX !== null
+            ? 'visible opacity-100 pointer-events-auto'
+            : 'invisible opacity-0 pointer-events-none'
+        }`}
+        role="dialog"
+        aria-modal="true"
+        aria-hidden={!isFriendsDrawerOpen}
+        aria-label="Sidebar Pertemanan dan Peringkat Belajar"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            setIsFriendsDrawerOpen(false);
+          }
+        }}
+      >
+        <aside
+          style={
+            drawerDragDeltaX !== null && typeof window !== 'undefined'
+              ? {
+                  transform: `translateX(${computeLiveDrawerTranslatePx({
+                    isOpen: isFriendsDrawerOpen,
+                    drawerWidth: Math.min(390, window.innerWidth),
+                    dragDeltaX: drawerDragDeltaX,
+                  })}px)`,
+                }
+              : undefined
+          }
+          className={`h-full w-full max-w-[390px] overflow-y-auto border-l border-[#d6d2c7] bg-[#fbfaf7] shadow-2xl dark:border-[#26322d] dark:bg-[#171f1c] ${
+            drawerDragDeltaX === null ? 'transition-transform duration-300 ease-out' : ''
+          } ${
+            isFriendsDrawerOpen ? 'translate-x-0' : 'translate-x-full'
+          }`}
+        >
+          <FriendsSection
+            variant="drawer"
+            currentUser={currentUser}
+            ownFriendCode={ownFriendCode}
+            leaderboardRows={leaderboardRows}
+            friendsCount={friends.length}
+            isLoadingFriends={isLoadingFriends}
+            removingFriendUid={removingFriendUid}
+            syncError={friendSyncError}
+            onAddFriend={handleAddFriend}
+            onRemoveFriend={handleRemoveFriend}
+            onRefreshFriendsStats={handleRefreshFriendsStats}
+            onCloseDrawer={() => setIsFriendsDrawerOpen(false)}
+            onRequireAuth={() => {
+              setIsFriendsDrawerOpen(false);
+              runWithTransition(
+                'open-auth',
+                'Masuk terlebih dahulu untuk mengelola daftar teman dan peringkat belajar.',
+                () => {
+                  setAuthContextNotice(
+                    'Masuk atau daftar akun SiapCPNS untuk mendapatkan Kode Teman, menambahkan teman, dan memantau Friend Ranking.'
+                  );
+                  setOpenedAuthFromApp(true);
+                  setActiveScreen('auth');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                },
+                200
+              );
+            }}
+          />
+        </aside>
+      </div>
+
+      <BurgerMenu
+        isOpen={isBurgerMenuOpen}
+        currentUser={currentUser}
+        settings={settings}
+        totalDriveSources={DEFAULT_DRIVE_REFERENCES.length + communityDrives.length}
+        isGenerating={isGenerating}
+        generationPhase={generationPhase}
+        generationProgress={generationProgress}
+        generationFeedback={generationFeedback}
+        onClose={() => setIsBurgerMenuOpen(false)}
+        onUpdateSettings={handleUpdateSettings}
+        onOpenAuth={() => {
+          setIsFriendsDrawerOpen(false);
+          runWithTransition('open-auth', undefined, () => {
+            setAuthContextNotice(null);
+            setOpenedAuthFromApp(true);
+            setActiveScreen('auth');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }, 200);
+        }}
+        onOpenReferencesPage={() => {
+          setIsFriendsDrawerOpen(false);
+          runWithTransition('open-references', undefined, () => {
+            setAuthContextNotice(null);
+            setActiveScreen('references');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }, 200);
+        }}
+        onOpenBankModal={() => setIsBankModalOpen(true)}
+        onRegenerateQuestions={handleRegenerateQuestions}
+      />
 
       <QuestionBankModal
         isOpen={isBankModalOpen}

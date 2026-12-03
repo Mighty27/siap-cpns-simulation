@@ -1,30 +1,34 @@
 import { User } from 'firebase/auth';
-import { LogIn, Moon, Sun, UserCheck } from 'lucide-react';
+import { Menu, Moon, Sun, X } from 'lucide-react';
 
 interface HeaderProps {
-  activeScreen: 'home' | 'quiz' | 'results' | 'auth';
+  activeScreen: 'home' | 'references' | 'quiz' | 'results' | 'auth';
   currentUser: User | null;
   theme: 'paper' | 'dark';
+  isBurgerMenuOpen: boolean;
+  showBurgerMenuButton: boolean;
   onToggleTheme: () => void;
+  onToggleBurgerMenu: () => void;
   onNavigateHome: () => void;
-  onOpenAuth: () => void;
+  onNavigateReferences: () => void;
 }
 
 export function Header({
   activeScreen,
   currentUser,
   theme,
+  isBurgerMenuOpen,
+  showBurgerMenuButton,
   onToggleTheme,
+  onToggleBurgerMenu,
   onNavigateHome,
-  onOpenAuth,
+  onNavigateReferences,
 }: HeaderProps) {
-  const shortName = currentUser
-    ? (currentUser.displayName || currentUser.email || 'Akun').split(' ')[0].slice(0, 14)
-    : '';
+  const showPrimaryNav = activeScreen === 'home' || activeScreen === 'references';
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#e2dfd7] bg-[#f6f4ef]/95 backdrop-blur-sm dark:border-[#26322d] dark:bg-[#0f1412]/95">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 sm:gap-8 px-4 py-3.5 sm:px-6">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-4 py-3 sm:px-6 md:gap-4 lg:gap-6">
         {/* Zone 1: Single-line Wordmark */}
         <a
           href="#top"
@@ -44,41 +48,57 @@ export function Header({
         </a>
 
         {/* Zone 2: Concise Single-Line Navigation Links */}
-        {activeScreen === 'home' ? (
+        {showPrimaryNav ? (
           <nav
             aria-label="Navigasi utama"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-[#4a5550] dark:text-[#a8b5af]"
+            className="hidden md:flex items-center gap-3.5 lg:gap-6 text-xs lg:text-sm font-medium text-[#4a5550] dark:text-[#a8b5af]"
           >
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className={`hover:text-[#1d5b4c] dark:hover:text-[#45c4a3] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeScreen === 'home'
+                  ? 'font-semibold text-[#1d5b4c] dark:text-[#45c4a3]'
+                  : ''
+              }`}
+            >
+              Beranda
+            </button>
             <a
               href="#tryout-skd"
+              onClick={(e) => {
+                if (activeScreen !== 'home') {
+                  e.preventDefault();
+                  onNavigateHome();
+                }
+              }}
               className="hover:text-[#1d5b4c] dark:hover:text-[#45c4a3] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               Try Out SKD
             </a>
             <a
               href="#subtes-mandiri"
+              onClick={(e) => {
+                if (activeScreen !== 'home') {
+                  e.preventDefault();
+                  onNavigateHome();
+                }
+              }}
               className="hover:text-[#1d5b4c] dark:hover:text-[#45c4a3] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               Latihan Subtes
             </a>
-            <a
-              href="#referensi-drive"
-              className="hover:text-[#1d5b4c] dark:hover:text-[#45c4a3] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            <button
+              type="button"
+              onClick={onNavigateReferences}
+              className={`hover:text-[#1d5b4c] dark:hover:text-[#45c4a3] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeScreen === 'references'
+                  ? 'font-semibold text-[#1d5b4c] dark:text-[#45c4a3]'
+                  : ''
+              }`}
             >
               Referensi Drive
-            </a>
-            <a
-              href="#perkembangan-skor"
-              className="hover:text-[#1d5b4c] dark:hover:text-[#45c4a3] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Grafik Skor
-            </a>
-            <a
-              href="#teman-ranking"
-              className="hover:text-[#1d5b4c] dark:hover:text-[#45c4a3] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Teman
-            </a>
+            </button>
           </nav>
         ) : activeScreen === 'auth' && !currentUser ? (
           <p className="hidden sm:block text-xs font-medium text-[#5c6660] dark:text-[#9aa8a2] whitespace-nowrap">
@@ -97,44 +117,42 @@ export function Header({
           </nav>
         )}
 
-        {/* Zone 3: Single Primary Header Action */}
-        <div className="flex items-center shrink-0">
-          {activeScreen === 'auth' ? (
+        {/* Zone 3: Light / Dark Toggle in Navbar + Burger Menu Button */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'paper' ? 'Aktifkan Mode Gelap' : 'Aktifkan Mode Kertas'}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#d6d2c7] bg-white px-3 sm:px-3.5 text-xs font-semibold text-[#18221e] shadow-xs transition-colors hover:bg-[#efece4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d5b4c] whitespace-nowrap shrink-0 cursor-pointer dark:border-[#2e3d37] dark:bg-[#171f1c] dark:text-[#edf2ef] dark:hover:bg-[#202b27]"
+          >
+            {theme === 'paper' ? (
+              <>
+                <Moon className="h-4 w-4 text-[#1d5b4c]" aria-hidden="true" />
+                <span className="hidden sm:inline">Mode Gelap</span>
+              </>
+            ) : (
+              <>
+                <Sun className="h-4 w-4 text-[#45c4a3]" aria-hidden="true" />
+                <span className="hidden sm:inline">Mode Kertas</span>
+              </>
+            )}
+          </button>
+
+          {showBurgerMenuButton && (
             <button
               type="button"
-              onClick={onToggleTheme}
-              aria-label={theme === 'paper' ? 'Aktifkan Mode Gelap' : 'Aktifkan Mode Kertas'}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#d6d2c7] bg-white px-3.5 py-2 text-xs font-semibold text-[#18221e] shadow-xs transition-colors hover:bg-[#efece4] whitespace-nowrap shrink-0 cursor-pointer dark:border-[#2e3d37] dark:bg-[#171f1c] dark:text-[#edf2ef] dark:hover:bg-[#202b27]"
+              onClick={onToggleBurgerMenu}
+              aria-expanded={isBurgerMenuOpen}
+              aria-controls="siapcpns-burger-menu"
+              aria-label={isBurgerMenuOpen ? 'Tutup menu utama' : 'Buka menu utama'}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#d6d2c7] bg-white px-3 sm:px-3.5 text-xs font-semibold text-[#18221e] shadow-xs transition-colors hover:bg-[#efece4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d5b4c] whitespace-nowrap shrink-0 cursor-pointer dark:border-[#2e3d37] dark:bg-[#171f1c] dark:text-[#edf2ef] dark:hover:bg-[#202b27]"
             >
-              {theme === 'paper' ? (
-                <>
-                  <Moon className="h-3.5 w-3.5 text-[#1d5b4c]" aria-hidden="true" />
-                  <span>Mode Gelap</span>
-                </>
+              {isBurgerMenuOpen ? (
+                <X className="h-4 w-4 text-[#1d5b4c] dark:text-[#45c4a3]" aria-hidden="true" />
               ) : (
-                <>
-                  <Sun className="h-3.5 w-3.5 text-[#45c4a3]" aria-hidden="true" />
-                  <span>Mode Kertas</span>
-                </>
+                <Menu className="h-4 w-4 text-[#1d5b4c] dark:text-[#45c4a3]" aria-hidden="true" />
               )}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#d6d2c7] bg-white px-3.5 py-2 text-xs font-semibold text-[#18221e] shadow-xs transition-colors hover:bg-[#efece4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d5b4c] whitespace-nowrap shrink-0 cursor-pointer dark:border-[#2e3d37] dark:bg-[#171f1c] dark:text-[#edf2ef] dark:hover:bg-[#202b27]"
-            >
-              {currentUser ? (
-                <>
-                  <UserCheck className="h-3.5 w-3.5 text-[#1d5b4c] dark:text-[#45c4a3]" aria-hidden="true" />
-                  <span>Akun · {shortName}</span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="h-3.5 w-3.5 text-[#1d5b4c] dark:text-[#45c4a3]" aria-hidden="true" />
-                  <span>Masuk / Daftar</span>
-                </>
-              )}
+              <span>Menu</span>
             </button>
           )}
         </div>
