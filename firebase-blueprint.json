@@ -152,6 +152,163 @@
         }
       },
       "required": ["id", "uid", "dateIso", "label", "mode", "totalScore", "maxScore", "createdAt"]
+    },
+    "LearnerStats": {
+      "title": "LearnerStats",
+      "description": "Ringkasan hasil belajar non-PII pengguna untuk perbandingan hasil belajar dan peringkat antar teman.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "friendCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^CPNS-[A-Z0-9]+$"
+        },
+        "sessionsCount": {
+          "type": "number"
+        },
+        "bestPercentage": {
+          "type": "number"
+        },
+        "averagePercentage": {
+          "type": "number"
+        },
+        "latestPercentage": {
+          "type": "number"
+        },
+        "latestScore": {
+          "type": "number"
+        },
+        "latestMaxScore": {
+          "type": "number"
+        },
+        "latestMode": {
+          "type": "string",
+          "enum": ["TIU", "TWK", "TKP", "SKD", "BARU"]
+        },
+        "latestTiuPercent": {
+          "type": "number"
+        },
+        "latestTwkPercent": {
+          "type": "number"
+        },
+        "latestTkpPercent": {
+          "type": "number"
+        },
+        "latestStudyIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "friendCode",
+        "sessionsCount",
+        "bestPercentage",
+        "averagePercentage",
+        "latestPercentage",
+        "latestScore",
+        "latestMaxScore",
+        "latestMode",
+        "latestStudyIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FriendLookup": {
+      "title": "FriendLookup",
+      "description": "Indeks pencarian teman berdasarkan Kode Teman atau hash SHA-256 email (tanpa menyimpan PII email).",
+      "type": "object",
+      "properties": {
+        "lookupKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "friendCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^CPNS-[A-Z0-9]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["lookupKey", "uid", "displayName", "friendCode", "createdAt", "updatedAt"]
+    },
+    "FriendConnection": {
+      "title": "FriendConnection",
+      "description": "Daftar koneksi teman yang disimpan pada akun pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "friendCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^CPNS-[A-Z0-9]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "friendUid", "displayName", "friendCode", "createdAt"]
     }
   },
   "firestore": {
@@ -166,6 +323,18 @@
     "/users/{userId}/scoreHistory/{entryId}": {
       "schema": { "$ref": "#/entities/ScoreHistoryEntry" },
       "description": "Subkoleksi riwayat perkembangan skor latihan milik masing-masing pengguna."
+    },
+    "/learnerStats/{uid}": {
+      "schema": { "$ref": "#/entities/LearnerStats" },
+      "description": "Ringkasan capaian belajar non-PII per pengguna untuk dibaca langsung oleh teman berdasarkan UID."
+    },
+    "/friendLookups/{lookupKey}": {
+      "schema": { "$ref": "#/entities/FriendLookup" },
+      "description": "Dokumen pencocokan Kode Teman atau hash SHA-256 email untuk menambah teman tanpa list query atau kebocoran PII."
+    },
+    "/users/{userId}/friends/{friendUid}": {
+      "schema": { "$ref": "#/entities/FriendConnection" },
+      "description": "Subkoleksi daftar teman milik masing-masing pengguna."
     }
   }
 }

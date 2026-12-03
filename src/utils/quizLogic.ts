@@ -96,12 +96,42 @@ export function gradeAnswer(question: SessionQuestion, selectedOptionIdx: number
   };
 }
 
-export function canLockDraftAnswer(
-  draftOptionIdx: number | null,
-  status: UserAnswer['status']
-): boolean {
-  if (status === 'correct' || status === 'wrong') return false;
-  return draftOptionIdx !== null && draftOptionIdx >= 0 && draftOptionIdx < 5;
+/**
+ * Mencatat atau mengganti pilihan jawaban peserta selama ujian berlangsung
+ * tanpa membocorkan status benar/salah atau skor sebelum ujian selesai.
+ */
+export function selectAnswerOption(
+  answers: UserAnswer[],
+  questionIndex: number,
+  questionId: string,
+  selectedOptionIdx: number
+): UserAnswer[] {
+  if (selectedOptionIdx < 0 || selectedOptionIdx >= 5) return answers;
+  return answers.map((ans, idx) =>
+    idx === questionIndex
+      ? {
+          questionId,
+          selectedOptionIdx,
+          status: 'answered',
+          earnedScore: 0,
+        }
+      : ans
+  );
+}
+
+/**
+ * Menandai soal sebagai dilewati apabila peserta belum memilih opsi jawaban.
+ */
+export function markQuestionSkipped(answers: UserAnswer[], questionIndex: number): UserAnswer[] {
+  return answers.map((ans, idx) => {
+    if (idx !== questionIndex) return ans;
+    if (ans.selectedOptionIdx !== null) return ans;
+    return {
+      ...ans,
+      status: 'skipped',
+      earnedScore: 0,
+    };
+  });
 }
 
 export function countPendingQuestions(answers: UserAnswer[]): {
@@ -135,6 +165,16 @@ export function findNextSkippedIndex(answers: UserAnswer[], currentIndex: number
     }
   }
   return null;
+}
+
+export function getBestOptionIndex(question: SessionQuestion): number {
+  if (question.category === 'TKP') {
+    return question.options.reduce(
+      (best, opt, oIdx, arr) => (opt.score > arr[best].score ? oIdx : best),
+      0
+    );
+  }
+  return question.correctIndex;
 }
 
 export function evaluateQuizSession(
@@ -186,49 +226,64 @@ export function evaluateQuizSession(
   let skippedCount = 0;
   let unansweredCount = 0;
   const evaluations: QuizEvaluationItem[] = [];
+  const reviews: QuizEvaluationItem[] = [];
 
   questions.forEach((q, idx) => {
-    const ans = answers[idx] ?? {
+    const rawAns = answers[idx] ?? {
       questionId: q.id,
       selectedOptionIdx: null,
       status: 'unanswered',
       earnedScore: 0,
     };
 
+    const hasSelection =
+      rawAns.selectedOptionIdx !== null &&
+      rawAns.selectedOptionIdx >= 0 &&
+      rawAns.selectedOptionIdx < q.options.length;
+
+    const evaluatedAns: UserAnswer = hasSelection
+      ? gradeAnswer(q, rawAns.selectedOptionIdx as number)
+      : {
+          questionId: q.id,
+          selectedOptionIdx: null,
+          status: rawAns.status === 'skipped' ? 'skipped' : 'unanswered',
+          earnedScore: 0,
+        };
+
     const summary = categoryTotals[q.category];
     summary.totalQuestions += 1;
     summary.maxScore += 5;
 
-    if (ans.status === 'skipped') {
+    if (evaluatedAns.status === 'skipped') {
       skippedCount += 1;
-    } else if (ans.status === 'unanswered') {
+    } else if (evaluatedAns.status === 'unanswered') {
       unansweredCount += 1;
     } else {
       answeredCount += 1;
       summary.answeredCount += 1;
-      summary.score += ans.earnedScore;
-      if (ans.status === 'correct') {
+      summary.score += evaluatedAns.earnedScore;
+      if (evaluatedAns.status === 'correct') {
         summary.correctOrMaxCount += 1;
       }
     }
 
+    const bestIdx = getBestOptionIndex(q);
+    const reviewItem: QuizEvaluationItem = {
+      questionNumber: idx + 1,
+      question: q,
+      answer: evaluatedAns,
+      bestOptionIndex: bestIdx,
+    };
+    reviews.push(reviewItem);
+
     const needsReview =
-      ans.status === 'skipped' ||
-      ans.status === 'unanswered' ||
-      ans.status === 'wrong' ||
-      (q.category === 'TKP' && ans.earnedScore < 5);
+      evaluatedAns.status === 'skipped' ||
+      evaluatedAns.status === 'unanswered' ||
+      evaluatedAns.status === 'wrong' ||
+      (q.category === 'TKP' && evaluatedAns.earnedScore < 5);
 
     if (needsReview) {
-      const bestIdx =
-        q.category === 'TKP'
-          ? q.options.reduce((best, opt, oIdx, arr) => (opt.score > arr[best].score ? oIdx : best), 0)
-          : q.correctIndex;
-      evaluations.push({
-        questionNumber: idx + 1,
-        question: q,
-        answer: ans,
-        bestOptionIndex: bestIdx,
-      });
+      evaluations.push(reviewItem);
     }
   });
 
@@ -268,6 +323,7 @@ export function evaluateQuizSession(
     overallPassed,
     categories: categoryTotals,
     evaluations,
+    reviews,
   };
 }
 

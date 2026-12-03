@@ -32,6 +32,14 @@ service cloud.firestore {
       return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
 
+    function isValidFriendCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 24 && code.matches('^CPNS-[A-Z0-9]+$');
+    }
+
+    function isValidQuizMode(mode) {
+      return mode is string && (mode == 'TIU' || mode == 'TWK' || mode == 'TKP' || mode == 'SKD');
+    }
+
     // 3. Entity Validation Blueprints
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
@@ -86,12 +94,69 @@ service cloud.firestore {
         && data.uid == request.auth.uid
         && data.dateIso is string && data.dateIso.size() >= 10 && data.dateIso.size() <= 40
         && data.label is string && data.label.size() >= 1 && data.label.size() <= 40
-        && data.mode is string && (data.mode == 'TIU' || data.mode == 'TWK' || data.mode == 'TKP' || data.mode == 'SKD')
+        && isValidQuizMode(data.mode)
         && isValidOptionalPercent(data, 'tiuPercent')
         && isValidOptionalPercent(data, 'twkPercent')
         && isValidOptionalPercent(data, 'tkpPercent')
         && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 1000
         && data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLearnerStats(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'friendCode', 'sessionsCount', 'bestPercentage',
+          'averagePercentage', 'latestPercentage', 'latestScore', 'latestMaxScore',
+          'latestMode', 'latestStudyIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'friendCode', 'sessionsCount', 'bestPercentage',
+          'averagePercentage', 'latestPercentage', 'latestScore', 'latestMaxScore',
+          'latestMode', 'latestTiuPercent', 'latestTwkPercent', 'latestTkpPercent',
+          'latestStudyIso', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && isValidFriendCode(data.friendCode)
+        && data.sessionsCount is number && data.sessionsCount >= 0 && data.sessionsCount <= 100000
+        && data.bestPercentage is number && data.bestPercentage >= 0 && data.bestPercentage <= 100
+        && data.averagePercentage is number && data.averagePercentage >= 0 && data.averagePercentage <= 100
+        && data.latestPercentage is number && data.latestPercentage >= 0 && data.latestPercentage <= 100
+        && data.latestScore is number && data.latestScore >= 0 && data.latestScore <= 1000
+        && data.latestMaxScore is number && data.latestMaxScore >= 0 && data.latestMaxScore <= 1000
+        && (isValidQuizMode(data.latestMode) || (data.latestMode is string && data.latestMode == 'BARU'))
+        && isValidOptionalPercent(data, 'latestTiuPercent')
+        && isValidOptionalPercent(data, 'latestTwkPercent')
+        && isValidOptionalPercent(data, 'latestTkpPercent')
+        && data.latestStudyIso is string && data.latestStudyIso.size() >= 10 && data.latestStudyIso.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendLookup(data) {
+      return data.keys().hasAll(['lookupKey', 'uid', 'displayName', 'friendCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['lookupKey', 'uid', 'displayName', 'friendCode', 'createdAt', 'updatedAt'])
+        && isValidId(data.lookupKey)
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && isValidFriendCode(data.friendCode)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendConnection(data, userId, friendUid) {
+      return data.keys().hasAll(['ownerUid', 'friendUid', 'displayName', 'friendCode', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'friendUid', 'displayName', 'friendCode', 'createdAt'])
+        && isValidId(data.ownerUid)
+        && isValidId(data.friendUid)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && data.friendUid == friendUid
+        && data.friendUid != userId
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && isValidFriendCode(data.friendCode)
         && data.createdAt is timestamp;
     }
 
@@ -126,6 +191,75 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isOwner(userId) && isVerifiedUser() && isValidId(entryId);
       }
+
+      match /friends/{friendUid} {
+        allow get: if isOwner(userId) && isValidId(friendUid);
+        allow list: if isOwner(userId) && existing().ownerUid == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isVerifiedUser()
+          && isValidId(friendUid)
+          && friendUid != userId
+          && isValidFriendConnection(incoming(), userId, friendUid)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/learnerStats/$(friendUid));
+        allow update: if false;
+        allow delete: if isOwner(userId) && isVerifiedUser() && isValidId(friendUid);
+      }
+    }
+
+    match /learnerStats/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && isVerifiedUser()
+        && isValidLearnerStats(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(uid)
+        && isVerifiedUser()
+        && isValidLearnerStats(incoming())
+        && incoming().uid == existing().uid
+        && incoming().friendCode == existing().friendCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'sessionsCount',
+          'bestPercentage',
+          'averagePercentage',
+          'latestPercentage',
+          'latestScore',
+          'latestMaxScore',
+          'latestMode',
+          'latestTiuPercent',
+          'latestTwkPercent',
+          'latestTkpPercent',
+          'latestStudyIso',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /friendLookups/{lookupKey} {
+      allow get: if isSignedIn() && isValidId(lookupKey);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(lookupKey)
+        && isValidFriendLookup(incoming())
+        && incoming().lookupKey == lookupKey
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(lookupKey)
+        && existing().uid == request.auth.uid
+        && isValidFriendLookup(incoming())
+        && incoming().lookupKey == existing().lookupKey
+        && incoming().uid == existing().uid
+        && incoming().friendCode == existing().friendCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
     }
 
     match /driveReferences/{refId} {

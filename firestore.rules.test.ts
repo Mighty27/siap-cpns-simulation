@@ -16,12 +16,24 @@ test('firestore.rules enforces Eight Pillars and covers all blueprint collection
   assert.ok(blueprint.firestore['/users/{userId}']);
   assert.ok(blueprint.firestore['/driveReferences/{refId}']);
   assert.ok(blueprint.firestore['/users/{userId}/scoreHistory/{entryId}']);
+  assert.ok(blueprint.firestore['/learnerStats/{uid}']);
+  assert.ok(blueprint.firestore['/friendLookups/{lookupKey}']);
+  assert.ok(blueprint.firestore['/users/{userId}/friends/{friendUid}']);
+
   assert.match(rules, /match \/users\/\{userId\}/);
   assert.match(rules, /match \/scoreHistory\/\{entryId\}/);
+  assert.match(rules, /match \/friends\/\{friendUid\}/);
+  assert.match(rules, /match \/learnerStats\/\{uid\}/);
+  assert.match(rules, /match \/friendLookups\/\{lookupKey\}/);
   assert.match(rules, /match \/driveReferences\/\{refId\}/);
 
-  // PII isolation on users
-  assert.match(rules, /allow list: if false;/);
+  // PII isolation on users & no global scraping on learnerStats / friendLookups
+  const allowListFalseMatches = rules.match(/allow list: if false;/g) ?? [];
+  assert.ok(allowListFalseMatches.length >= 3);
+
+  // Friend relational gate requires existing learnerStats and disallows self-friending
+  assert.match(rules, /friendUid != userId/);
+  assert.match(rules, /exists\(\/databases\/\$\(database\)\/documents\/learnerStats\/\$\(friendUid\)\)/);
 
   // Verified email enforcement & server timestamps
   assert.match(rules, /request\.auth\.token\.email_verified == true/);

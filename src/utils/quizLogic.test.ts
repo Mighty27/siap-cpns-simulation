@@ -141,7 +141,11 @@ test('default Drive references include contributor attribution and Indonesian fo
   }
 });
 
-import { canLockDraftAnswer, resolveInitialScreen } from './quizLogic';
+import {
+  markQuestionSkipped,
+  resolveInitialScreen,
+  selectAnswerOption,
+} from './quizLogic';
 
 test('resolveInitialScreen defaults to auth login screen unless autostart=1 is present', () => {
   assert.equal(resolveInitialScreen(''), 'auth');
@@ -149,11 +153,35 @@ test('resolveInitialScreen defaults to auth login screen unless autostart=1 is p
   assert.equal(resolveInitialScreen('?autostart=1'), 'home');
 });
 
-test('canLockDraftAnswer requires a selected draft option and blocks already locked answers', () => {
-  assert.equal(canLockDraftAnswer(null, 'unanswered'), false);
-  assert.equal(canLockDraftAnswer(null, 'skipped'), false);
-  assert.equal(canLockDraftAnswer(2, 'unanswered'), true);
-  assert.equal(canLockDraftAnswer(0, 'skipped'), true);
-  assert.equal(canLockDraftAnswer(2, 'correct'), false);
-  assert.equal(canLockDraftAnswer(2, 'wrong'), false);
+test('selectAnswerOption allows free answer switching without premature grading until finish', () => {
+  const session = buildQuizSessionQuestions(defaultQuestions, 'TIU', 2, false);
+  let answers = createInitialAnswers(session);
+
+  // Skip Q2 initially
+  answers = markQuestionSkipped(answers, 1);
+  assert.equal(answers[1].status, 'skipped');
+
+  // Select wrong option on Q1, then change to correct option freely
+  const wrongIdx = session[0].options.findIndex((_, i) => i !== session[0].correctIndex);
+  answers = selectAnswerOption(answers, 0, session[0].id, wrongIdx);
+  assert.equal(answers[0].status, 'answered');
+  assert.equal(answers[0].selectedOptionIdx, wrongIdx);
+  assert.equal(answers[0].earnedScore, 0); // Not revealed/graded until finish
+
+  // Change answer on Q1 to the correct option
+  answers = selectAnswerOption(answers, 0, session[0].id, session[0].correctIndex);
+  assert.equal(answers[0].selectedOptionIdx, session[0].correctIndex);
+  assert.equal(answers[0].status, 'answered');
+
+  // Answering skipped Q2 clears skipped status
+  answers = selectAnswerOption(answers, 1, session[1].id, session[1].correctIndex);
+  assert.equal(answers[1].status, 'answered');
+  assert.equal(countPendingQuestions(answers).totalPending, 0);
+
+  // Evaluate at finish -> grades both and populates reviews for ALL questions
+  const result = evaluateQuizSession('TIU', session, answers, 90);
+  assert.equal(result.totalScore, 10);
+  assert.equal(result.reviews.length, 2);
+  assert.equal(result.evaluations.length, 0);
+  assert.equal(result.reviews[0].answer.status, 'correct');
 });

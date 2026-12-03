@@ -35,7 +35,7 @@ export interface QuizSettings {
   shuffleEnabled: boolean;
 }
 
-export type AnswerStatus = 'unanswered' | 'skipped' | 'correct' | 'wrong';
+export type AnswerStatus = 'unanswered' | 'skipped' | 'answered' | 'correct' | 'wrong';
 
 export interface SessionQuestion extends Question {
   /** Tracks original option indices after optional shuffling */
@@ -82,7 +82,10 @@ export interface QuizResult {
   completionPercentage: number;
   overallPassed: boolean;
   categories: Record<Category, CategoryScoreSummary>;
+  /** Soal yang perlu dievaluasi (salah, dilewati, belum dijawab, atau TKP < 5) */
   evaluations: QuizEvaluationItem[];
+  /** Seluruh soal dalam sesi ujian untuk panel pembahasan dropdown pasca-ujian */
+  reviews: QuizEvaluationItem[];
 }
 
 export interface ScoreHistoryEntry {
@@ -95,4 +98,34 @@ export interface ScoreHistoryEntry {
   tkpPercent: number | null;
   totalScore: number;
   maxScore: number;
+}
+
+export interface LearnerStats {
+  uid: string;
+  displayName: string;
+  friendCode: string;
+  sessionsCount: number;
+  bestPercentage: number;
+  averagePercentage: number;
+  latestPercentage: number;
+  latestScore: number;
+  latestMaxScore: number;
+  latestMode: QuizMode | 'BARU';
+  latestTiuPercent: number | null;
+  latestTwkPercent: number | null;
+  latestTkpPercent: number | null;
+  latestStudyIso: string;
+}
+
+export interface FriendEntry {
+  friendUid: string;
+  displayName: string;
+  friendCode: string;
+  addedAt: string;
+}
+
+export interface FriendRankingRow extends LearnerStats {
+  rank: number;
+  isSelf: boolean;
+  addedAt?: string;
 }

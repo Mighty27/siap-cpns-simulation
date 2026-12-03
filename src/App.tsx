@@ -18,13 +18,20 @@ import {
   deleteVerifiedDriveReference,
   derivePublicContributorName,
   ensureUserProfileDoc,
+  fetchFriendsLearnerStats,
+  findAndAddFriend,
+  removeFriendConnection,
   saveUserScoreHistoryEntry,
   saveVerifiedDriveReference,
+  subscribeUserFriends,
   subscribeUserScoreHistory,
   subscribeVerifiedDriveReferences,
+  syncUserLearnerStatsAndLookups,
 } from './services/firestoreService';
 import {
   DriveReference,
+  FriendEntry,
+  LearnerStats,
   Question,
   QuizMode,
   QuizResult,
@@ -34,6 +41,11 @@ import {
   UserAnswer,
 } from './types/cpns';
 import { DEFAULT_DRIVE_REFERENCES } from './utils/driveUrls';
+import {
+  buildFriendLeaderboard,
+  buildLearnerStatsSummary,
+  deriveFriendCode,
+} from './utils/friendLogic';
 import {
   computeGenerationProgress,
   GenerationProgressState,
@@ -105,6 +117,11 @@ export default function App() {
   const [driveVerificationStage, setDriveVerificationStage] = useState<string | null>(null);
   const [deletingDriveId, setDeletingDriveId] = useState<string | null>(null);
   const [isClearingHistory, setIsClearingHistory] = useState(false);
+  const [friends, setFriends] = useState<FriendEntry[]>([]);
+  const [friendStatsByUid, setFriendStatsByUid] = useState<Record<string, LearnerStats>>({});
+  const [isLoadingFriends, setIsLoadingFriends] = useState(false);
+  const [removingFriendUid, setRemovingFriendUid] = useState<string | null>(null);
+  const [friendSyncError, setFriendSyncError] = useState<string | null>(null);
   const [generationFeedback, setGenerationFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -175,9 +192,10 @@ export default function App() {
     };
   }, []);
 
-  // Subscribe to Firebase Auth state and user's Firestore score history
+  // Subscribe to Firebase Auth state, user's score history, and friend list
   useEffect(() => {
     let unsubHistory: (() => void) | null = null;
+    let unsubFriends: (() => void) | null = null;
     const bootFallbackTimer = window.setTimeout(() => setIsAuthReady(true), 2500);
 
     const unsubAuth = onAuthStateChanged(auth, (user) => {
@@ -188,17 +206,40 @@ export default function App() {
         unsubHistory();
         unsubHistory = null;
       }
+      if (unsubFriends) {
+        unsubFriends();
+        unsubFriends = null;
+      }
 
       if (user && user.emailVerified) {
+        setFriendSyncError(null);
+        setIsLoadingFriends(true);
         ensureUserProfileDoc(user).catch(() => {});
         unsubHistory = subscribeUserScoreHistory(user.uid, (entries) => {
           setScoreHistory(entries);
         });
+        unsubFriends = subscribeUserFriends(
+          user.uid,
+          (friendItems) => {
+            setFriends(friendItems);
+            setIsLoadingFriends(false);
+          },
+          () => {
+            setIsLoadingFriends(false);
+            setFriendSyncError(
+              'Daftar teman belum dapat disinkronkan. Pastikan Firestore Security Rules terbaru sudah dipublikasikan di Firebase Console.'
+            );
+          }
+        );
         if (!hasAutoEnteredRef.current) {
           hasAutoEnteredRef.current = true;
           setActiveScreen((prev) => (prev === 'auth' ? 'home' : prev));
         }
       } else {
+        setFriends([]);
+        setFriendStatsByUid({});
+        setIsLoadingFriends(false);
+        setFriendSyncError(null);
         setScoreHistory(loadScoreHistory());
       }
     });
@@ -207,8 +248,46 @@ export default function App() {
       window.clearTimeout(bootFallbackTimer);
       unsubAuth();
       if (unsubHistory) unsubHistory();
+      if (unsubFriends) unsubFriends();
     };
   }, []);
+
+  // Sync user's study summary & friend lookup keys to Firestore when verified user or history changes
+  useEffect(() => {
+    if (!currentUser || !currentUser.emailVerified) return;
+    let cancelled = false;
+    syncUserLearnerStatsAndLookups(currentUser, scoreHistory)
+      .then(() => {
+        if (!cancelled) setFriendSyncError(null);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFriendSyncError(
+            'Sinkronisasi profil belajar ke Firestore gagal. Pastikan Firestore Rules terbaru untuk learnerStats & friendLookups sudah dipublikasikan di Firebase Console.'
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, scoreHistory]);
+
+  // Fetch latest study stats for added friends
+  useEffect(() => {
+    if (!currentUser || !currentUser.emailVerified || friends.length === 0) {
+      setFriendStatsByUid({});
+      return;
+    }
+    let cancelled = false;
+    fetchFriendsLearnerStats(friends.map((f) => f.friendUid))
+      .then((map) => {
+        if (!cancelled) setFriendStatsByUid(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, friends]);
 
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'paper' ? 'dark' : 'paper'));
@@ -521,7 +600,7 @@ export default function App() {
 
     runWithTransition(
       'finish-quiz',
-      'Merekap skor ambang batas BKN & menyusun daftar evaluasi...',
+      'Merekap skor ambang batas BKN & menyusun pembahasan lengkap...',
       () => {
         setLastResult(result);
         setActiveScreen('results');
@@ -566,6 +645,84 @@ export default function App() {
   const handleRegenerateQuestions = async () => {
     await runRegenerateWithLinks([...DEFAULT_DRIVE_REFERENCES, ...communityDrives]);
   };
+
+  const handleAddFriend = async (
+    identifier: string
+  ): Promise<{ added: boolean; message: string }> => {
+    if (!currentUser || !currentUser.emailVerified) {
+      return {
+        added: false,
+        message: 'Masuk dengan akun terverifikasi terlebih dahulu untuk menambahkan teman.',
+      };
+    }
+    try {
+      const outcome = await findAndAddFriend({
+        currentUser,
+        identifierInput: identifier,
+        existingFriendUids: friends.map((f) => f.friendUid),
+      });
+      if (outcome.added && outcome.friend) {
+        const freshMap = await fetchFriendsLearnerStats([outcome.friend.friendUid]).catch(
+          () => ({})
+        );
+        setFriendStatsByUid((prev) => ({ ...prev, ...freshMap }));
+      }
+      return { added: outcome.added, message: outcome.message };
+    } catch {
+      return {
+        added: false,
+        message:
+          'Gagal mengakses data teman di Firestore. Pastikan Firestore Rules terbaru sudah dipublikasikan di Firebase Console.',
+      };
+    }
+  };
+
+  const handleRemoveFriend = async (friendUid: string) => {
+    if (!currentUser || !currentUser.emailVerified) return;
+    setRemovingFriendUid(friendUid);
+    try {
+      await removeFriendConnection(currentUser.uid, friendUid);
+    } catch {
+      setFriendSyncError('Gagal menghapus teman dari daftar.');
+    } finally {
+      setRemovingFriendUid(null);
+    }
+  };
+
+  const handleRefreshFriendsStats = async () => {
+    if (!currentUser || !currentUser.emailVerified || friends.length === 0) return;
+    try {
+      const freshMap = await fetchFriendsLearnerStats(friends.map((f) => f.friendUid));
+      setFriendStatsByUid(freshMap);
+      setFriendSyncError(null);
+    } catch {
+      setFriendSyncError('Gagal menyegarkan statistik belajar teman.');
+    }
+  };
+
+  const ownFriendCode =
+    currentUser && currentUser.emailVerified ? deriveFriendCode(currentUser.uid) : null;
+
+  const selfLearnerStats =
+    currentUser && currentUser.emailVerified
+      ? buildLearnerStatsSummary({
+          uid: currentUser.uid,
+          displayName: derivePublicContributorName(currentUser),
+          history: scoreHistory,
+        })
+      : scoreHistory.length > 0
+        ? buildLearnerStatsSummary({
+            uid: 'guest-local',
+            displayName: 'Anda (Mode Tamu)',
+            history: scoreHistory,
+          })
+        : null;
+
+  const leaderboardRows = buildFriendLeaderboard({
+    selfStats: selfLearnerStats,
+    friends,
+    friendStatsByUid,
+  });
 
   const showBootLoader = shouldShowBootLoader(
     isAuthReady,
@@ -670,6 +827,15 @@ export default function App() {
               scoreHistory={scoreHistory}
               isClearingHistory={isClearingHistory}
               onClearHistory={handleClearHistory}
+              ownFriendCode={ownFriendCode}
+              leaderboardRows={leaderboardRows}
+              friendsCount={friends.length}
+              isLoadingFriends={isLoadingFriends}
+              removingFriendUid={removingFriendUid}
+              friendSyncError={friendSyncError}
+              onAddFriend={handleAddFriend}
+              onRemoveFriend={handleRemoveFriend}
+              onRefreshFriendsStats={handleRefreshFriendsStats}
             />
           )}
 

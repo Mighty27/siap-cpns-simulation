@@ -21,6 +21,7 @@ import {
 import {
   Category,
   DriveReference,
+  FriendRankingRow,
   Question,
   QuizMode,
   QuizSettings,
@@ -29,6 +30,7 @@ import {
 import { formatReferenceDate, validateDriveUrl } from '../utils/driveUrls';
 import { GenerationProgressState } from '../utils/loadingLogic';
 import { SECONDS_PER_QUESTION } from '../utils/quizLogic';
+import { FriendsSection } from './FriendsSection';
 import {
   DriveReferencesSkeleton,
   DriveVerificationProgress,
@@ -64,6 +66,15 @@ interface HomeViewProps {
   scoreHistory: ScoreHistoryEntry[];
   isClearingHistory?: boolean;
   onClearHistory: () => void;
+  ownFriendCode: string | null;
+  leaderboardRows: FriendRankingRow[];
+  friendsCount: number;
+  isLoadingFriends: boolean;
+  removingFriendUid: string | null;
+  friendSyncError: string | null;
+  onAddFriend: (identifier: string) => Promise<{ added: boolean; message: string }>;
+  onRemoveFriend: (friendUid: string) => Promise<void>;
+  onRefreshFriendsStats: () => Promise<void>;
 }
 
 const SUBTEST_META: Record<
@@ -115,6 +126,15 @@ export function HomeView({
   scoreHistory,
   isClearingHistory = false,
   onClearHistory,
+  ownFriendCode,
+  leaderboardRows,
+  friendsCount,
+  isLoadingFriends,
+  removingFriendUid,
+  friendSyncError,
+  onAddFriend,
+  onRemoveFriend,
+  onRefreshFriendsStats,
 }: HomeViewProps) {
   const [driveLabel, setDriveLabel] = useState('');
   const [driveUrlInput, setDriveUrlInput] = useState('');
@@ -373,7 +393,7 @@ export function HomeView({
               Try Out SKD Gabungan
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#e0f2ec]">
-              Latihan simulasi gabungan proporsional dengan sistem penilaian ambang batas BKN dan evaluasi soal tertunda di akhir sesi.
+              Latihan simulasi gabungan proporsional dengan sistem penilaian ambang batas BKN. Jawaban bebas diubah selama sesi berlangsung, lalu pembahasan lengkap terbuka di akhir ujian.
             </p>
           </div>
 
@@ -730,6 +750,21 @@ export function HomeView({
         history={scoreHistory}
         isClearing={isClearingHistory}
         onClearHistory={onClearHistory}
+      />
+
+      {/* Daftar Teman & Friend Ranking */}
+      <FriendsSection
+        currentUser={currentUser}
+        ownFriendCode={ownFriendCode}
+        leaderboardRows={leaderboardRows}
+        friendsCount={friendsCount}
+        isLoadingFriends={isLoadingFriends}
+        removingFriendUid={removingFriendUid}
+        syncError={friendSyncError}
+        onAddFriend={onAddFriend}
+        onRemoveFriend={onRemoveFriend}
+        onRefreshFriendsStats={onRefreshFriendsStats}
+        onRequireAuth={onRequireAuthForDrive}
       />
     </main>
   );

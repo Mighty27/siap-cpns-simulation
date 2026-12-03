@@ -73,6 +73,12 @@ export function Header({
             >
               Grafik Skor
             </a>
+            <a
+              href="#teman-ranking"
+              className="hover:text-[#1d5b4c] dark:hover:text-[#45c4a3] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Teman
+            </a>
           </nav>
         ) : activeScreen === 'auth' && !currentUser ? (
           <p className="hidden sm:block text-xs font-medium text-[#5c6660] dark:text-[#9aa8a2] whitespace-nowrap">
