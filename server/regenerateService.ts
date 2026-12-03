@@ -474,6 +474,56 @@ function getOpenRouterApiKey(): string {
   return apiKey;
 }
 
+async function callRewindDirectChat(params: {
+  apiKey: string;
+  model: string;
+  systemInstruction: string;
+  userPrompt: string;
+  useJsonFormat?: boolean;
+}): Promise<string> {
+  const rewindUrl = process.env.REWIND_API_URL || 'https://api.rewind.ai/v1/chat/completions';
+  const body: Record<string, unknown> = {
+    model: params.model || 'rewind-chat',
+    messages: [
+      { role: 'system', content: params.systemInstruction },
+      { role: 'user', content: params.userPrompt },
+    ],
+    temperature: 0.4,
+  };
+  if (params.useJsonFormat) {
+    body.response_format = { type: 'json_object' };
+  }
+
+  const res = await fetch(rewindUrl, {
+    method: 'POST',
+    signal: AbortSignal.timeout(9000),
+    headers: {
+      Authorization: `Bearer ${params.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    const err = new Error(errText || `Rewind AI API error (${res.status})`) as Error & { statusCode?: number };
+    err.statusCode = res.status;
+    throw err;
+  }
+
+  const data = (await res.json()) as any;
+  if (data?.error) {
+    const err = new Error(data.error.message || 'Rewind AI API error') as Error & { statusCode?: number };
+    err.statusCode = Number(data.error.code) || 502;
+    throw err;
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new Error('Rewind AI mengembalikan respons kosong.');
+  }
+  return content;
+}
+
 async function callQwenDirectChat(params: {
   apiKey: string;
   model: string;
@@ -664,6 +714,29 @@ async function generateCategoryWithFallback(
       };
     } catch (qErr) {
       lastErr = qErr;
+    }
+  }
+
+  // Fallback to Rewind AI if Qwen also fails or is busy
+  const rewindKey = process.env.REWIND_API_KEY?.trim() || apiKey;
+  const rewindModels = ['rewind-chat', 'rewind-pro'];
+  for (const rModel of rewindModels) {
+    try {
+      const rawText = await callRewindDirectChat({
+        apiKey: rewindKey,
+        model: rModel,
+        systemInstruction:
+          'Anda penyusun soal CAT BKN CPNS SKD profesional. Keluarkan HANYA JSON valid sesuai skema yang diminta.',
+        userPrompt: buildCategoryPrompt(category, contextSummary, count, batchIndex),
+        useJsonFormat: true,
+      });
+      const parsed = extractJsonPayload(rawText);
+      return {
+        modelUsed: `rewind-fallback/${rModel}`,
+        items: normalizeBatchQuestions(parsed, category, count, batchIndex),
+      };
+    } catch (rErr) {
+      lastErr = rErr;
     }
   }
 
