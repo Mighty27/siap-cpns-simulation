@@ -3,6 +3,14 @@
   publish = "dist"
   functions = "netlify/functions"
 
+# The Firebase web config (apiKey etc.) is a public client identifier, not a
+# secret — access is enforced by Firestore security rules. Netlify's smart
+# secret detection flags its "AIza..." prefix and fails the build, so the
+# config file is excluded from scanning. Real secrets (e.g. OPENROUTER_API_KEY)
+# stay in environment variables and are still scanned.
+[build.environment]
+  SECRETS_SCAN_OMIT_PATHS = "firebase-applet-config.json"
+
 [[redirects]]
   from = "/api/regenerate"
   to = "/.netlify/functions/generate-questions"
