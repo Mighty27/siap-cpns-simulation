@@ -387,6 +387,7 @@ function normalizeBatchQuestions(
 export function getCandidateModels(): string[] {
   const envModel = process.env.OPENROUTER_MODEL?.trim();
   const defaults = [
+    'google/gemini-3.5-flash-lite',
     'google/gemini-2.5-flash-lite',
     'openai/gpt-4o-mini',
     'openrouter/free',

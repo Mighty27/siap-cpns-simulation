@@ -59,6 +59,7 @@ test('getCandidateModels prioritizes OPENROUTER_MODEL env without duplicates and
     delete process.env.OPENROUTER_MODEL;
     const defaultList = getCandidateModels();
     assert.deepEqual(defaultList, [
+      'google/gemini-3.5-flash-lite',
       'google/gemini-2.5-flash-lite',
       'openai/gpt-4o-mini',
       'openrouter/free',
