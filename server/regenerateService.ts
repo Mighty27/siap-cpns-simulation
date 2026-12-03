@@ -474,6 +474,56 @@ function getOpenRouterApiKey(): string {
   return apiKey;
 }
 
+async function callQwenDirectChat(params: {
+  apiKey: string;
+  model: string;
+  systemInstruction: string;
+  userPrompt: string;
+  useJsonFormat?: boolean;
+}): Promise<string> {
+  const qwenUrl = process.env.QWEN_API_URL || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions';
+  const body: Record<string, unknown> = {
+    model: params.model || 'qwen-turbo',
+    messages: [
+      { role: 'system', content: params.systemInstruction },
+      { role: 'user', content: params.userPrompt },
+    ],
+    temperature: 0.4,
+  };
+  if (params.useJsonFormat) {
+    body.response_format = { type: 'json_object' };
+  }
+
+  const res = await fetch(qwenUrl, {
+    method: 'POST',
+    signal: AbortSignal.timeout(9000),
+    headers: {
+      Authorization: `Bearer ${params.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    const err = new Error(errText || `Qwen API error (${res.status})`) as Error & { statusCode?: number };
+    err.statusCode = res.status;
+    throw err;
+  }
+
+  const data = (await res.json()) as any;
+  if (data?.error) {
+    const err = new Error(data.error.message || 'Qwen API error') as Error & { statusCode?: number };
+    err.statusCode = Number(data.error.code) || 502;
+    throw err;
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new Error('Qwen AI mengembalikan respons kosong.');
+  }
+  return content;
+}
+
 async function callOpenRouterChat(params: {
   apiKey: string;
   model: string;
@@ -586,11 +636,34 @@ async function generateCategoryWithFallback(
       lastErr = err;
       const { shouldRetry, delayMs } = isModelFallbackError(err);
       if (!shouldRetry || attempt === modelsToTry.length - 1) {
-        throw err;
+        break;
       }
       if (delayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
+    }
+  }
+
+  // Fallback to direct Qwen API if OpenRouter models fail or are busy
+  const qwenKey = process.env.QWEN_API_KEY?.trim() || apiKey;
+  const qwenModels = ['qwen-max', 'qwen-plus', 'qwen-turbo'];
+  for (const qModel of qwenModels) {
+    try {
+      const rawText = await callQwenDirectChat({
+        apiKey: qwenKey,
+        model: qModel,
+        systemInstruction:
+          'Anda penyusun soal CAT BKN CPNS SKD profesional. Keluarkan HANYA JSON valid sesuai skema yang diminta.',
+        userPrompt: buildCategoryPrompt(category, contextSummary, count, batchIndex),
+        useJsonFormat: true,
+      });
+      const parsed = extractJsonPayload(rawText);
+      return {
+        modelUsed: `qwen-fallback/${qModel}`,
+        items: normalizeBatchQuestions(parsed, category, count, batchIndex),
+      };
+    } catch (qErr) {
+      lastErr = qErr;
     }
   }
 
